@@ -104,6 +104,10 @@ HWP 5.0 test files are generated in code by the test-only writer in `hwp5build_t
 
 Only self-made documents belong in `testdata/real/`. Public-sector documents carry varying licenses and are kept out of the repository (`.gitignore`).
 
+## License
+
+[MIT](LICENSE). See [NOTICE](NOTICE) for the Hancom specification notice, which must be kept in redistributions.
+
 ## Notice
 
 본 제품은 한글과컴퓨터의 한/글 문서 파일(.hwp) 공개 문서를 참고하여 개발하였습니다.
