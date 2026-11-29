@@ -38,7 +38,7 @@ func Preview(r io.ReaderAt, size int64) (text string, err error) {
 		b, err := io.ReadAll(io.LimitReader(f, maxPreview))
 		return strings.ReplaceAll(string(b), "\r\n", "\n"), err
 	case bytes.HasPrefix(head[:n], []byte{0xD0, 0xCF, 0x11, 0xE0}):
-		c, err := openCFB(r, size, maxPreview)
+		c, err := openCFB(r, size, newBudget(maxPreview))
 		if err != nil {
 			return "", err
 		}

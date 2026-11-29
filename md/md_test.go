@@ -35,8 +35,10 @@ func TestSafeURL(t *testing.T) {
 		"http://[::1":             "",
 		"https://x.kr/<script>":   "https://x.kr/%3Cscript%3E",
 		"https://x.kr/a|b":        "https://x.kr/a%7Cb",
+		"https://x.kr/?a=1&b=2":   "https://x.kr/?a=1&amp;b=2",
+		"javascript&colon;alert":  "javascript&amp;colon;alert",
 	} {
-		if got := safeURL(in); got != want {
+		if got := mdDest(safeURL(in)); got != want {
 			t.Errorf("safeURL(%q) = %q, want %q", in, got, want)
 		}
 	}

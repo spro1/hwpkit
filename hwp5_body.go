@@ -187,7 +187,7 @@ func (s *h5Section) ctrl(j, depth int, par *Paragraph, objs *[]Block) error {
 		eq := &Equation{}
 		if k := s.child(j, tagEqEdit); k >= 0 && len(s.recs[k].data) > 4 {
 			eq.Script, _ = wstr(s.recs[k].data[4:])
-			eq.Script = strings.TrimSpace(eq.Script)
+			eq.Script = normalizeText(strings.TrimSpace(eq.Script))
 		}
 		*objs = append(*objs, eq)
 	case "fn  ", "en  ":

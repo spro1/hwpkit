@@ -37,6 +37,7 @@ type renderer struct {
 	used  map[string]bool   // asset file names taken
 
 	listDepth int // depth of the list item just written, -1 after any other block
+	gridCells int // table grid slots built so far in this render
 }
 
 // Render writes doc as Markdown.
@@ -130,8 +131,9 @@ func unknownComment(u *hwpkit.Unknown) string {
 	return "<!-- hwpkit: unsupported control '" + unsafeID.ReplaceAllString(u.CtrlID, "?") + "' -->"
 }
 
-// safeURL returns a link destination safe to emit, or "" to drop the link.
-// Links come from the document, so scripts (javascript:, data:) are refused.
+// safeURL returns the link if its scheme is safe, or "" to drop it. Links
+// come from the document, so scripts (javascript:, data:) are refused.
+// The result still needs mdDest or html.EscapeString for its context.
 func safeURL(raw string) string {
 	u, err := url.Parse(strings.TrimSpace(raw))
 	if err != nil {
@@ -142,12 +144,16 @@ func safeURL(raw string) string {
 	default:
 		return ""
 	}
-	return linkEscaper.Replace(u.String())
+	return u.String()
 }
 
-// linkEscaper keeps a destination from ending the Markdown link early.
-// "|" would also end a GFM table cell.
-var linkEscaper = strings.NewReplacer(" ", "%20", "(", "%28", ")", "%29", "<", "%3C", ">", "%3E", "|", "%7C")
+// mdDest escapes a URL for a Markdown link destination: characters that
+// would end the link or a GFM table cell are percent-encoded, and "&" is
+// written as "&amp;" because renderers decode entities there
+// ("javascript&colon;" must not turn into a scheme).
+func mdDest(u string) string { return destEscaper.Replace(u) }
+
+var destEscaper = strings.NewReplacer(" ", "%20", "(", "%28", ")", "%29", "<", "%3C", ">", "%3E", "|", "%7C", "&", "&amp;")
 
 func (r *renderer) paragraph(p *hwpkit.Paragraph, prevDepth int) string {
 	text := r.runs(p.Runs)
@@ -158,7 +164,7 @@ func (r *renderer) paragraph(p *hwpkit.Paragraph, prevDepth int) string {
 	case p.Level >= 1 && p.Level <= 6:
 		return strings.Repeat("#", p.Level) + " " + strings.TrimSpace(strings.ReplaceAll(text, "\\\n", " "))
 	case p.Level >= 7:
-		return "**" + strings.TrimSpace(text) + "**"
+		return "**" + escapeLineStarts(strings.TrimSpace(text)) + "**"
 	case p.List != nil:
 		marker := "- "
 		if p.List.Ordered {
@@ -169,7 +175,7 @@ func (r *renderer) paragraph(p *hwpkit.Paragraph, prevDepth int) string {
 		d := min(p.List.Depth, prevDepth+1)
 		r.listDepth = d
 		indent := strings.Repeat("   ", d)
-		return indent + marker + strings.ReplaceAll(strings.TrimLeft(text, " \t"), "\n", "\n"+indent+"   ")
+		return indent + marker + strings.ReplaceAll(escapeLineStarts(text), "\n", "\n"+indent+"   ")
 	}
 	return escapeLineStarts(text)
 }
@@ -185,7 +191,9 @@ func (r *renderer) runs(rs []hwpkit.Run) string {
 		}
 		b.WriteString(inline(run))
 	}
-	return strings.ReplaceAll(strings.Trim(b.String(), "\n"), "\n", "\\\n")
+	// \r is a line ending to CommonMark too; models from other sources may carry it
+	s := strings.NewReplacer("\r\n", "\n", "\r", "\n").Replace(b.String())
+	return strings.ReplaceAll(strings.Trim(s, "\n"), "\n", "\\\n")
 }
 
 func inline(run hwpkit.Run) string {
@@ -216,7 +224,7 @@ func inline(run hwpkit.Run) string {
 		s = "**" + s + "**"
 	}
 	if u := safeURL(run.Link); u != "" {
-		s = "[" + s + "](" + u + ")"
+		s = "[" + s + "](" + mdDest(u) + ")"
 	}
 	return lead + s + trail
 }
@@ -248,7 +256,8 @@ func escapeLineStarts(s string) string {
 
 // codeSpan wraps s in enough backticks; Hangul equation scripts use ` as a space.
 func codeSpan(s string) string {
-	s = strings.ReplaceAll(s, "\n", " ")
+	// any line ending would let the span end and raw HTML begin
+	s = strings.NewReplacer("\r\n", " ", "\r", " ", "\n", " ").Replace(s)
 	longest, cur := 0, 0
 	for _, c := range s {
 		if c == '`' {
@@ -272,7 +281,7 @@ func (r *renderer) image(img *hwpkit.Image) (string, error) {
 	if err != nil || link == "" {
 		return "[이미지: " + escape(img.Name) + "]", err
 	}
-	return "![" + escape(img.Alt) + "](" + link + ")", nil
+	return "![" + escape(img.Alt) + "](" + mdDest(link) + ")", nil
 }
 
 // imageLink saves the image once and returns its link, or "" when images
@@ -299,20 +308,9 @@ func (r *renderer) save(img *hwpkit.Image) (string, error) {
 	if strings.Trim(name, ".") == "" {
 		name = "image"
 	}
-	ext := filepath.Ext(name)
-	stem := strings.TrimSuffix(name, ext)
-	for n := 2; r.used[name]; n++ {
-		name = fmt.Sprintf("%s-%d%s", stem, n, ext)
-	}
-	r.used[name] = true
-
 	dir, err := filepath.Abs(r.o.AssetDir)
 	if err != nil {
 		return "", err
-	}
-	dst := filepath.Join(dir, name)
-	if rel, err := filepath.Rel(dir, dst); err != nil || rel != name {
-		return "", fmt.Errorf("md: refusing image path %q outside asset dir", img.Name)
 	}
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return "", err
@@ -322,10 +320,33 @@ func (r *renderer) save(img *hwpkit.Image) (string, error) {
 		return "", fmt.Errorf("md: image %s: %w", img.Name, err)
 	}
 	defer src.Close()
-	f, err := os.Create(dst)
-	if err != nil {
-		return "", err
+
+	// Never overwrite: a file already in AssetDir (or a link placed there)
+	// keeps its content and the image takes the next free name.
+	ext := filepath.Ext(name)
+	stem := strings.TrimSuffix(name, ext)
+	var f *os.File
+	var dst string
+	for n := 1; f == nil; n++ {
+		if n > 1 {
+			name = fmt.Sprintf("%s-%d%s", stem, n, ext)
+		}
+		if n > 10000 {
+			return "", fmt.Errorf("md: no free file name for image %s", img.Name)
+		}
+		if r.used[name] {
+			continue
+		}
+		dst = filepath.Join(dir, name)
+		if rel, err := filepath.Rel(dir, dst); err != nil || rel != name {
+			return "", fmt.Errorf("md: refusing image path %q outside asset dir", img.Name)
+		}
+		f, err = os.OpenFile(dst, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
+		if err != nil && !os.IsExist(err) {
+			return "", err
+		}
 	}
+	r.used[name] = true
 	if _, err := io.Copy(f, src); err != nil {
 		f.Close()
 		os.Remove(dst)
@@ -338,5 +359,5 @@ func (r *renderer) save(img *hwpkit.Image) (string, error) {
 	if prefix == "" {
 		prefix = filepath.ToSlash(r.o.AssetDir)
 	}
-	return linkEscaper.Replace(path.Join(prefix, name)), nil
+	return path.Join(prefix, name), nil
 }

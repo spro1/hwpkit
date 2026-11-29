@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"sync/atomic"
 )
 
 var (
@@ -101,8 +102,24 @@ func limits(opts []Option) Limits {
 	return l
 }
 
-// budget is a decompression allowance shared by every stream of one document.
-type budget struct{ left int64 }
+// budget is an allowance of bytes read or inflated from one document,
+// shared by all its streams. It is atomic because images may be opened
+// from several goroutines.
+type budget struct{ left atomic.Int64 }
+
+func newBudget(n int64) *budget {
+	b := &budget{}
+	b.left.Store(n)
+	return b
+}
+
+// take spends n bytes and reports ErrLimit once the allowance is gone.
+func (b *budget) take(n int64) error {
+	if b.left.Add(-n) < 0 {
+		return ErrLimit
+	}
+	return nil
+}
 
 func (b *budget) reader(r io.Reader) io.Reader { return &budgetReader{r, b} }
 
@@ -113,9 +130,8 @@ type budgetReader struct {
 
 func (br *budgetReader) Read(p []byte) (int, error) {
 	n, err := br.r.Read(p)
-	br.b.left -= int64(n)
-	if br.b.left < 0 {
-		return n, ErrLimit
+	if berr := br.b.take(int64(n)); berr != nil {
+		return n, berr
 	}
 	return n, err
 }

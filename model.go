@@ -104,10 +104,49 @@ func (*Image) isBlock()     {}
 func (*Equation) isBlock()  {}
 func (*Unknown) isBlock()   {}
 
-// paraBlocks returns a parsed paragraph followed by the objects anchored in
-// it (normalization rules 1 and 2): a paragraph that only anchors objects,
-// with no text and no note, is dropped.
+// addRun appends r unless it is empty. Runs are merged once, in mergeRuns:
+// merging here with += would cost quadratic time on many tiny runs.
+func addRun(par *Paragraph, r Run) {
+	if r.Text != "" || r.Note != nil {
+		par.Runs = append(par.Runs, r)
+	}
+}
+
+// lineEnds folds the line endings CommonMark also honours into "\n".
+var lineEnds = strings.NewReplacer("\r\n", "\n", "\r", "\n")
+
+func normalizeText(s string) string { return lineEnds.Replace(s) }
+
+// mergeRuns joins adjacent runs with the same formatting (rule 3) in linear time.
+func mergeRuns(rs []Run) []Run {
+	out := rs[:0]
+	for i := 0; i < len(rs); {
+		r := rs[i]
+		j := i + 1
+		if r.Note == nil {
+			var b strings.Builder
+			b.WriteString(r.Text)
+			for ; j < len(rs) && rs[j].Note == nil && sameFmt(r, rs[j]); j++ {
+				b.WriteString(rs[j].Text)
+			}
+			r.Text = normalizeText(b.String())
+		}
+		out = append(out, r)
+		i = j
+	}
+	return out
+}
+
+func sameFmt(a, b Run) bool {
+	a.Text, b.Text = "", ""
+	return a == b
+}
+
+// paraBlocks finishes a parsed paragraph and returns it followed by the
+// objects anchored in it (normalization rules 1 and 2): a paragraph that
+// only anchors objects, with no text and no note, is dropped.
 func paraBlocks(par *Paragraph, objs []Block) []Block {
+	par.Runs = mergeRuns(par.Runs)
 	if len(objs) > 0 && strings.TrimSpace(par.Text()) == "" {
 		hasNote := false
 		for _, r := range par.Runs {

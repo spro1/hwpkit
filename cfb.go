@@ -22,22 +22,22 @@ type cfbEntry struct {
 }
 
 type cfb struct {
-	r        io.ReaderAt
-	size     int64
-	secSize  int64
-	fat      []uint32
-	miniFat  []uint32
-	mini     []byte // the mini stream (root entry data)
-	entries  map[string]cfbEntry
-	cutoff   uint64
-	maxBytes int64
+	r       io.ReaderAt
+	size    int64
+	secSize int64
+	fat     []uint32
+	miniFat []uint32
+	mini    []byte // the mini stream (root entry data)
+	entries map[string]cfbEntry
+	cutoff  uint64
+	budget  *budget // charged for every sector read while parsing
 }
 
 func cfbErr(format string, a ...any) error {
 	return fmt.Errorf("%w: cfb: %s", ErrMalformed, fmt.Sprintf(format, a...))
 }
 
-func openCFB(r io.ReaderAt, size int64, maxBytes int64) (*cfb, error) {
+func openCFB(r io.ReaderAt, size int64, b *budget) (*cfb, error) {
 	h := make([]byte, 512)
 	if _, err := r.ReadAt(h, 0); err != nil {
 		return nil, cfbErr("short header")
@@ -47,7 +47,7 @@ func openCFB(r io.ReaderAt, size int64, maxBytes int64) (*cfb, error) {
 	if shift != 9 && shift != 12 {
 		return nil, cfbErr("sector shift %d", shift)
 	}
-	c := &cfb{r: r, size: size, secSize: 1 << shift, entries: map[string]cfbEntry{}, cutoff: uint64(le.Uint32(h[0x38:])), maxBytes: maxBytes}
+	c := &cfb{r: r, size: size, secSize: 1 << shift, entries: map[string]cfbEntry{}, cutoff: uint64(le.Uint32(h[0x38:])), budget: b}
 	if c.cutoff == 0 || c.cutoff > 1<<20 {
 		c.cutoff = 4096
 	}
@@ -86,14 +86,14 @@ func openCFB(r io.ReaderAt, size int64, maxBytes int64) (*cfb, error) {
 		}
 	}
 
-	dir, err := c.chainBytes(le.Uint32(h[0x30:]), c.fat, c.sector, -1)
+	dir, err := c.chainBytes(le.Uint32(h[0x30:]), c.fat, c.sector, -1, b)
 	if err != nil {
 		return nil, err
 	}
 	if len(dir) < 128 {
 		return nil, cfbErr("no directory")
 	}
-	miniFat, err := c.chainBytes(le.Uint32(h[0x3C:]), c.fat, c.sector, -1)
+	miniFat, err := c.chainBytes(le.Uint32(h[0x3C:]), c.fat, c.sector, -1, b)
 	if err != nil {
 		return nil, err
 	}
@@ -108,7 +108,7 @@ func openCFB(r io.ReaderAt, size int64, maxBytes int64) (*cfb, error) {
 	entry := func(id uint32) []byte { return dir[int(id)*128 : int(id)*128+128] }
 	nEntries := uint32(len(dir) / 128)
 	root := entry(0)
-	c.mini, err = c.chainBytes(le.Uint32(root[116:]), c.fat, c.sector, int64(le.Uint64(root[120:])))
+	c.mini, err = c.chainBytes(le.Uint32(root[116:]), c.fat, c.sector, int64(le.Uint64(root[120:])), b)
 	if err != nil {
 		return nil, err
 	}
@@ -165,25 +165,27 @@ func (c *cfb) readMini(n uint32) ([]byte, error) {
 }
 
 // chainBytes follows a sector chain and returns its bytes, truncated to
-// size when size >= 0. A chain longer than the table is a loop.
-func (c *cfb) chainBytes(start uint32, table []uint32, read func(uint32) ([]byte, error), size int64) ([]byte, error) {
+// size when size >= 0. Revisiting a sector is a loop; every sector read is
+// charged to b, so forged chains cannot allocate more than the budget.
+func (c *cfb) chainBytes(start uint32, table []uint32, read func(uint32) ([]byte, error), size int64, b *budget) ([]byte, error) {
 	var out []byte
-	for s, steps := start, 0; s != cfbEndOfChain && s != cfbFreeSect; steps++ {
-		if steps > len(table) || int(s) >= len(table) {
+	seen := map[uint32]bool{}
+	for s := start; s != cfbEndOfChain && s != cfbFreeSect; s = table[s] {
+		if int(s) >= len(table) || seen[s] {
 			return nil, cfbErr("bad sector chain")
 		}
-		if int64(len(out)) > c.maxBytes {
-			return nil, fmt.Errorf("%w: cfb stream larger than %d bytes", ErrLimit, c.maxBytes)
-		}
+		seen[s] = true
 		if size >= 0 && int64(len(out)) >= size {
 			break
 		}
-		b, err := read(s)
+		chunk, err := read(s)
 		if err != nil {
 			return nil, err
 		}
-		out = append(out, b...)
-		s = table[s]
+		if err := b.take(int64(len(chunk))); err != nil {
+			return nil, fmt.Errorf("%w: cfb stream too large", err)
+		}
+		out = append(out, chunk...)
 	}
 	if size >= 0 {
 		if int64(len(out)) < size {
@@ -194,17 +196,21 @@ func (c *cfb) chainBytes(start uint32, table []uint32, read func(uint32) ([]byte
 	return out, nil
 }
 
-// stream returns the contents of the named stream ("BodyText/Section0").
-func (c *cfb) stream(name string) ([]byte, error) {
+// stream returns the contents of the named stream ("BodyText/Section0"),
+// charged to the parse budget.
+func (c *cfb) stream(name string) ([]byte, error) { return c.read(name, c.budget) }
+
+// read returns a stream charged to b.
+func (c *cfb) read(name string, b *budget) ([]byte, error) {
 	e, ok := c.entries[name]
 	if !ok || e.typ != 2 {
 		return nil, fmt.Errorf("%w: missing stream %s", ErrMalformed, name)
 	}
-	if e.size > uint64(c.maxBytes) {
+	if e.size > uint64(b.left.Load()) {
 		return nil, fmt.Errorf("%w: stream %s is %d bytes", ErrLimit, name, e.size)
 	}
 	if e.size < c.cutoff {
-		return c.chainBytes(e.start, c.miniFat, c.readMini, int64(e.size))
+		return c.chainBytes(e.start, c.miniFat, c.readMini, int64(e.size), b)
 	}
-	return c.chainBytes(e.start, c.fat, c.sector, int64(e.size))
+	return c.chainBytes(e.start, c.fat, c.sector, int64(e.size), b)
 }

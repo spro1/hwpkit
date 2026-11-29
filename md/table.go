@@ -8,15 +8,19 @@ import (
 	"hwpkit"
 )
 
-// maxGridCells bounds the grid built from cell addresses and spans, which
-// come straight from the file.
-const maxGridCells = 1 << 20
+// Cell addresses and spans come straight from the file, so grids are bounded:
+// per table, across one render, and in how much repetition GFM may add.
+const (
+	maxGridCells   = 1 << 20
+	maxRenderCells = 1 << 22
+	minGFMBudget   = 1 << 20 // bytes of repeated cell text always allowed
+)
 
 func (r *renderer) table(t *hwpkit.Table) (string, error) {
-	grid := layout(t)
+	grid := r.layout(t)
 	var out string
 	var err error
-	if grid != nil && (r.o.Tables == TablesGFM || simple(t, grid)) {
+	if grid != nil && (r.o.Tables == TablesGFM || simple(t, grid)) && gfmSizeOK(t, grid) {
 		out = r.gfm(grid)
 	} else {
 		out, err = r.html(t)
@@ -31,8 +35,9 @@ func (r *renderer) table(t *hwpkit.Table) (string, error) {
 }
 
 // layout places cells on a grid, repeating merged cells over their span.
-// It returns nil for an empty or absurdly large table.
-func layout(t *hwpkit.Table) [][]*hwpkit.Cell {
+// It returns nil (render as HTML) for an empty, absurdly large or mostly
+// empty table: a single cell at row 1000 must not cost a million slots.
+func (r *renderer) layout(t *hwpkit.Table) [][]*hwpkit.Cell {
 	nr, nc, area := 0, 0, 0
 	for _, row := range t.Rows {
 		for _, c := range row {
@@ -50,6 +55,10 @@ func layout(t *hwpkit.Table) [][]*hwpkit.Cell {
 	if nr <= 0 || nc <= 0 || nr > maxGridCells || nc > maxGridCells || nr*nc > maxGridCells {
 		return nil
 	}
+	if nr*nc > 2*area+64 || r.gridCells+nr*nc > maxRenderCells {
+		return nil
+	}
+	r.gridCells += nr * nc
 	grid := make([][]*hwpkit.Cell, nr)
 	for i := range grid {
 		grid[i] = make([]*hwpkit.Cell, nc)
@@ -84,12 +93,39 @@ func simple(t *hwpkit.Table, grid [][]*hwpkit.Cell) bool {
 	return true
 }
 
+// gfmSizeOK refuses GFM when repeating merged cells would multiply the
+// output far beyond the table's own text.
+func gfmSizeOK(t *hwpkit.Table, grid [][]*hwpkit.Cell) bool {
+	size := map[*hwpkit.Cell]int{}
+	unique := 0
+	for _, row := range t.Rows {
+		for _, c := range row {
+			size[c] = len(c.Text())
+			unique += size[c]
+		}
+	}
+	total := 0
+	for _, row := range grid {
+		for _, c := range row {
+			total += size[c]
+		}
+	}
+	return total <= max(minGFMBudget, 4*unique)
+}
+
 func (r *renderer) gfm(grid [][]*hwpkit.Cell) string {
 	var b strings.Builder
+	// render each cell once: repeats must not re-render it or re-register its notes
+	done := map[*hwpkit.Cell]string{}
 	for i, row := range grid {
 		b.WriteString("|")
 		for _, c := range row {
-			b.WriteString(" " + r.gfmCell(c) + " |")
+			s, ok := done[c]
+			if !ok {
+				s = r.gfmCell(c)
+				done[c] = s
+			}
+			b.WriteString(" " + s + " |")
 		}
 		b.WriteString("\n")
 		if i == 0 {

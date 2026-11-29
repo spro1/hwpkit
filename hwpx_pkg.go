@@ -16,7 +16,8 @@ import (
 type hwpxPkg struct {
 	files  map[string]*zip.File
 	items  map[string]hpfItem // manifest id -> item
-	budget *budget
+	budget *budget            // parsing
+	images *budget            // all Image.Open calls of this document together
 	lim    Limits
 }
 
@@ -30,7 +31,7 @@ func openHWPX(r io.ReaderAt, size int64, lim Limits) (*Document, error) {
 	if err != nil && !errors.Is(err, zip.ErrInsecurePath) {
 		return nil, fmt.Errorf("%w: zip: %v", ErrMalformed, err)
 	}
-	p := &hwpxPkg{files: map[string]*zip.File{}, items: map[string]hpfItem{}, budget: &budget{lim.MaxDecompressed}, lim: lim}
+	p := &hwpxPkg{files: map[string]*zip.File{}, items: map[string]hpfItem{}, budget: newBudget(lim.MaxDecompressed), images: newBudget(lim.MaxDecompressed), lim: lim}
 	for _, f := range zr.File {
 		p.files[f.Name] = f
 	}
@@ -142,6 +143,8 @@ func (p *hwpxPkg) readHPF(meta *Meta) ([]string, error) {
 	err := p.withXML(f, func(d *xml.Decoder) error {
 		var inTitle bool
 		var metaName string
+		var title, author, created strings.Builder
+		defer func() { meta.Title, meta.Author, meta.Created = title.String(), author.String(), created.String() }()
 		for {
 			tok, err := d.Token()
 			if err == io.EOF {
@@ -168,11 +171,11 @@ func (p *hwpxPkg) readHPF(meta *Meta) ([]string, error) {
 				s := strings.TrimSpace(string(t))
 				switch {
 				case inTitle:
-					meta.Title += s
+					title.WriteString(s)
 				case metaName == "creator":
-					meta.Author += s
+					author.WriteString(s)
 				case metaName == "CreatedDate":
-					meta.Created += s
+					created.WriteString(s)
 				}
 			}
 		}
@@ -194,11 +197,10 @@ func (p *hwpxPkg) image(id string) *Image {
 			if err != nil {
 				return nil, err
 			}
-			// each Open gets its own allowance; the parse budget is spent by then
 			return struct {
 				io.Reader
 				io.Closer
-			}{(&budget{p.lim.MaxDecompressed}).reader(rc), rc}, nil
+			}{p.images.reader(rc), rc}, nil
 		}
 	}
 	return img

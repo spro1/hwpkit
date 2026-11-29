@@ -211,26 +211,6 @@ func (p *secParser) run(se xml.StartElement, depth int, par *Paragraph, objs *[]
 	}
 }
 
-// addRun appends r, merging it into the previous run when formatting matches (rule 3).
-func addRun(par *Paragraph, r Run) {
-	if r.Text == "" && r.Note == nil {
-		return
-	}
-	if n := len(par.Runs); n > 0 && r.Note == nil {
-		last := &par.Runs[n-1]
-		if last.Note == nil && sameFmt(*last, r) {
-			last.Text += r.Text
-			return
-		}
-	}
-	par.Runs = append(par.Runs, r)
-}
-
-func sameFmt(a, b Run) bool {
-	a.Text, b.Text = "", ""
-	return a == b
-}
-
 // text reads hp:t: character data plus inline elements (rule 4).
 func (p *secParser) text() (string, error) {
 	var b strings.Builder
@@ -329,7 +309,7 @@ func trimNoteStart(bs []Block) {
 
 // hyperlink reads the URL from fieldBegin's "Command" parameter.
 func (p *secParser) hyperlink() (string, error) {
-	var cmd string
+	var cmd strings.Builder
 	inCmd := false
 	for depth := 1; depth > 0; {
 		tok, err := p.d.Token()
@@ -345,11 +325,11 @@ func (p *secParser) hyperlink() (string, error) {
 			inCmd = false
 		case xml.CharData:
 			if inCmd {
-				cmd += string(t)
+				cmd.Write(t)
 			}
 		}
 	}
-	return linkFromCommand(cmd), nil
+	return linkFromCommand(cmd.String()), nil
 }
 
 // subLists collects the paragraphs of every hp:subList under the current element.
@@ -509,7 +489,7 @@ func (p *secParser) picture() (Block, error) {
 }
 
 func (p *secParser) equation() (*Equation, error) {
-	eq := &Equation{}
+	var script strings.Builder
 	inScript := false
 	for depth := 1; depth > 0; {
 		tok, err := p.d.Token()
@@ -525,10 +505,9 @@ func (p *secParser) equation() (*Equation, error) {
 			inScript = false
 		case xml.CharData:
 			if inScript {
-				eq.Script += string(t)
+				script.Write(t)
 			}
 		}
 	}
-	eq.Script = strings.TrimSpace(eq.Script)
-	return eq, nil
+	return &Equation{Script: normalizeText(strings.TrimSpace(script.String()))}, nil
 }

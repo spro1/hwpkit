@@ -46,7 +46,8 @@ type record struct {
 type hwp5 struct {
 	c          *cfb
 	compressed bool
-	budget     *budget
+	budget     *budget // parsing
+	images     *budget // all Image.Open calls of this document together
 	lim        Limits
 	h          *header
 	bins       []hwp5Bin // BIN_DATA records; pictures refer to them 1-based
@@ -58,7 +59,8 @@ type hwp5Bin struct {
 }
 
 func openHWP5(r io.ReaderAt, size int64, lim Limits) (*Document, error) {
-	c, err := openCFB(r, size, lim.MaxDecompressed)
+	parse := newBudget(lim.MaxDecompressed)
+	c, err := openCFB(r, size, parse)
 	if err != nil {
 		return nil, err
 	}
@@ -78,7 +80,7 @@ func openHWP5(r io.ReaderAt, size int64, lim Limits) (*Document, error) {
 		return nil, fmt.Errorf("%w: distribution document (supported from v0.3)", ErrEncrypted)
 	}
 
-	p := &hwp5{c: c, compressed: props&hwpCompressed != 0, budget: &budget{lim.MaxDecompressed}, lim: lim, h: newHeader()}
+	p := &hwp5{c: c, compressed: props&hwpCompressed != 0, budget: parse, images: newBudget(lim.MaxDecompressed), lim: lim, h: newHeader()}
 	doc := &Document{Meta: Meta{Format: "HWP", Version: fmt.Sprintf("%d.%d.%d.%d", ver>>24, ver>>16&0xFF, ver>>8&0xFF, ver&0xFF)}}
 
 	di, err := p.records("DocInfo")
@@ -118,12 +120,9 @@ func (p *hwp5) sectionStreams() []string {
 
 // data returns a stream, inflated when the document is compressed.
 func (p *hwp5) data(name string, compressed bool) ([]byte, error) {
-	raw, err := p.c.stream(name)
+	raw, err := p.c.stream(name) // charged to the budget while read
 	if err != nil {
 		return nil, err
-	}
-	if p.budget.left -= int64(len(raw)); p.budget.left < 0 {
-		return nil, ErrLimit
 	}
 	if !compressed {
 		return raw, nil
@@ -269,7 +268,7 @@ func (p *hwp5) image(id int) *Image {
 	img := &Image{Name: b.stream[len("BinData/"):], MediaType: mediaTypes[b.ext]}
 	if _, ok := p.c.entries[b.stream]; ok {
 		img.open = func() (io.ReadCloser, error) {
-			raw, err := p.c.stream(b.stream)
+			raw, err := p.c.read(b.stream, p.images)
 			if err != nil {
 				return nil, err
 			}
@@ -277,7 +276,7 @@ func (p *hwp5) image(id int) *Image {
 			if b.compress == 1 || b.compress == 0 && p.compressed {
 				r = flate.NewReader(r)
 			}
-			return io.NopCloser((&budget{p.lim.MaxDecompressed}).reader(r)), nil
+			return io.NopCloser(p.images.reader(r)), nil
 		}
 	}
 	return img
