@@ -1,5 +1,7 @@
 # hwpkit 설계 문서 (가칭)
 
+> 구현 전에 쓴 설계 문서입니다(2026-11-29 초안). v0.1·v0.2는 구현을 마쳤고, 실제 구조는 [architecture.ko.md](architecture.ko.md), 설계에서 바뀐 점과 실물 확인 결과는 [implementation.ko.md](implementation.ko.md)에 있습니다.
+
 - 작성일: 2026-11-29
 - 상태: 초안 (코드 작성 전)
 - 목표: HWP 5.0과 HWPX 문서를 구조를 보존한 채 읽어 Markdown, JSON, 텍스트로 내보내는 순수 Go 라이브러리와 CLI

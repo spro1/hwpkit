@@ -14,8 +14,8 @@ import (
 	"strings"
 	"testing"
 
-	"hwpkit"
-	"hwpkit/md"
+	"github.com/spro1/hwpkit"
+	"github.com/spro1/hwpkit/md"
 )
 
 var update = flag.Bool("update", false, "rewrite golden files")

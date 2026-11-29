@@ -1,5 +1,7 @@
-// Package hwpkit reads HWPX (and, later, HWP 5.0) documents into a
+// Package hwpkit reads HWP 5.0 and HWPX documents into a
 // structure-preserving model that can be rendered as Markdown, JSON or text.
+//
+// 본 제품은 한글과컴퓨터의 한/글 문서 파일(.hwp) 공개 문서를 참고하여 개발하였습니다.
 package hwpkit
 
 import (
@@ -10,7 +12,7 @@ import (
 
 // Meta holds document properties.
 type Meta struct {
-	Format  string `json:"format"`            // "HWPX"
+	Format  string `json:"format"`            // "HWP" or "HWPX"
 	Version string `json:"version,omitempty"` // format version, e.g. "1.5"
 	Title   string `json:"title,omitempty"`
 	Author  string `json:"author,omitempty"`
@@ -72,8 +74,9 @@ type Note struct {
 	Blocks []Block
 }
 
-// Table is a table. Rows hold only the cells present in each row;
-// cells covered by a merge are absent.
+// Table is a table. Rows are in row-address order and hold the cells that
+// start in each row; cells covered by a merge are absent, and a row covered
+// entirely by rowspans from above is an empty slice.
 type Table struct {
 	Rows    [][]*Cell
 	Caption []Run
@@ -159,6 +162,54 @@ func paraBlocks(par *Paragraph, objs []Block) []Block {
 	return append([]Block{par}, objs...)
 }
 
+// maxRowIndex bounds the rows rowsByAddress creates; addresses come from the file.
+const maxRowIndex = 1 << 16
+
+// rowsByAddress groups cells into rows in row-address order (rule 7). A
+// row with no cells of its own is kept, empty, only when rowspans from
+// above cover it: dropping it would shift the rows below when rendered,
+// while keeping uncovered gaps would let a lone cell at row 60000 produce
+// 60000 rows. Cells keep their order within a row.
+func rowsByAddress(cells []*Cell) [][]*Cell {
+	n := 0
+	for _, c := range cells {
+		if c.Row < 0 || c.Row >= maxRowIndex {
+			// shortcut: absurd addresses keep one row per cell rather than a huge sparse table
+			rows := make([][]*Cell, len(cells))
+			for i, c := range cells {
+				rows[i] = []*Cell{c}
+			}
+			return rows
+		}
+		n = max(n, c.Row+1)
+	}
+	byRow := make([][]*Cell, n)
+	cover := make([]int, n+1) // difference array of rows covered by spans from above
+	for _, c := range cells {
+		byRow[c.Row] = append(byRow[c.Row], c)
+		if c.RowSpan > 1 {
+			cover[c.Row+1]++
+			cover[min(n, c.Row+c.RowSpan)]--
+		}
+	}
+	var rows [][]*Cell
+	for i, covered := 0, 0; i < n; i++ {
+		covered += cover[i]
+		if len(byRow[i]) > 0 || covered > 0 {
+			rows = append(rows, byRow[i])
+		}
+	}
+	return rows
+}
+
+func flatten(rows [][]*Cell) []*Cell {
+	var out []*Cell
+	for _, r := range rows {
+		out = append(out, r...)
+	}
+	return out
+}
+
 // captionRuns joins the paragraphs of a caption into one run list.
 func captionRuns(bs []Block) []Run {
 	var out []Run
@@ -224,7 +275,7 @@ func blockText(b Block) string {
 		for _, row := range v.Rows {
 			cells := make([]string, len(row))
 			for i, c := range row {
-				cells[i] = strings.NewReplacer("\n", " ", "\t", " ").Replace(c.Text())
+				cells[i] = cellFlat.Replace(c.Text())
 			}
 			rows = append(rows, strings.Join(cells, "\t"))
 		}
@@ -237,6 +288,8 @@ func blockText(b Block) string {
 	}
 	return ""
 }
+
+var cellFlat = strings.NewReplacer("\n", " ", "\t", " ")
 
 func runsText(rs []Run) string {
 	return (&Paragraph{Runs: rs}).Text()

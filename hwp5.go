@@ -64,8 +64,14 @@ func openHWP5(r io.ReaderAt, size int64, lim Limits) (*Document, error) {
 	if err != nil {
 		return nil, err
 	}
+	if _, ok := c.entries["FileHeader"]; !ok {
+		return nil, ErrNotHWP // some other compound file (Word, Excel …)
+	}
 	fh, err := c.stream("FileHeader")
-	if err != nil || len(fh) < 40 || !bytes.HasPrefix(fh, []byte("HWP Document File")) {
+	if err != nil {
+		return nil, err
+	}
+	if len(fh) < 40 || !bytes.HasPrefix(fh, []byte("HWP Document File")) {
 		return nil, ErrNotHWP
 	}
 	ver := le.Uint32(fh[32:])
@@ -208,7 +214,7 @@ func (p *hwp5) docInfo(recs []record) {
 			if lv == 0 {
 				lv = styleLevel(eng)
 			}
-			p.h.styles[strconv.Itoa(nStyle)] = styleInfo{level: lv}
+			p.h.styles[strconv.Itoa(nStyle)] = lv
 			nStyle++
 		case tagBinData:
 			p.bins = append(p.bins, binData(d))

@@ -46,3 +46,51 @@ func TestRun(t *testing.T) {
 		t.Errorf("unreadable file: exit %d, want 1", code)
 	}
 }
+
+func TestUsageErrorKeepsOutput(t *testing.T) {
+	dir := t.TempDir()
+	file := writeDoc(t, dir, false)
+	out := filepath.Join(dir, "keep.md")
+	os.WriteFile(out, []byte("precious"), 0o644)
+	var stdout, stderr bytes.Buffer
+	if code := run([]string{"md", file, "-o", out, "--tables", "bogus"}, &stdout, &stderr); code != 2 {
+		t.Errorf("exit %d, want 2", code)
+	}
+	if b, _ := os.ReadFile(out); string(b) != "precious" {
+		t.Errorf("output truncated by a usage error: %q", b)
+	}
+}
+
+func TestAssetLinksRelativeToOutput(t *testing.T) {
+	dir := t.TempDir()
+	file := writeDoc(t, dir, true)
+	out := filepath.Join(dir, "out", "doc.md")
+	os.MkdirAll(filepath.Dir(out), 0o755)
+	var stdout, stderr bytes.Buffer
+	if code := run([]string{"md", file, "-o", out, "--assets", filepath.Join(dir, "out", "img")}, &stdout, &stderr); code != 0 {
+		t.Fatalf("exit %d: %s", code, stderr.String())
+	}
+	if b, _ := os.ReadFile(out); !strings.Contains(string(b), "](img/a.png)") {
+		t.Errorf("link not relative to the Markdown file: %q", b)
+	}
+}
+
+// writeDoc writes a small HWPX, optionally holding one picture.
+func writeDoc(t *testing.T, dir string, withImage bool) string {
+	files := map[string]string{"mimetype": "application/hwp+zip", "Contents/section0.xml": `<sec><p><run><t>안녕</t></run></p></sec>`}
+	if withImage {
+		files["BinData/a.png"] = "png"
+		files["Contents/content.hpf"] = `<package><manifest><item id="a" href="BinData/a.png" media-type="image/png"/></manifest></package>`
+		files["Contents/section0.xml"] = `<sec><p><run><pic><img binaryItemIDRef="a"/></pic></run></p></sec>`
+	}
+	var buf bytes.Buffer
+	zw := zip.NewWriter(&buf)
+	for name, body := range files {
+		w, _ := zw.Create(name)
+		w.Write([]byte(body))
+	}
+	zw.Close()
+	p := filepath.Join(dir, "doc.hwpx")
+	os.WriteFile(p, buf.Bytes(), 0o644)
+	return p
+}

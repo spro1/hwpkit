@@ -73,11 +73,12 @@ Both parsers follow the same rules so that one document saved in either format y
 1. Tables, images and equations are anchored inside a paragraph in both formats. In the model they become **sibling blocks after** that paragraph.
 2. A paragraph that only anchors objects (no text, no note) is dropped. Truly empty paragraphs are kept.
 3. Adjacent runs with the same formatting are merged.
-4. Line break → `\n`, tab → `\t`, non-breaking and fixed-width spaces → ordinary space.
+4. Line break → `\n` (a `\r` or `\r\n` inside text too), tab → `\t`, non-breaking and fixed-width spaces → ordinary space.
 5. Automatic numbers are not synthesized.
 6. Uninterpreted objects become `Unknown` with the HWPX element name (`rect`, `container`, …); HWP 5.0 shape ids are mapped to the same names.
+7. Table rows are grouped by row address (`rowsByAddress`). A row with no cells of its own is kept, empty, only when rowspans from above cover it.
 
-Rules 1–3 are implemented once in `paraBlocks` and `addRun` and called by both parsers.
+Rules 1–4 are implemented once in `model.go` and called by both parsers: `addRun` only collects runs, and `paraBlocks` merges them with `mergeRuns` (one `strings.Builder` pass, so many tiny runs stay linear), folds line endings and drops object-only paragraphs.
 
 ### Shared style information
 
@@ -151,7 +152,7 @@ Character shape positions (`PARA_CHAR_SHAPE`) count code units, so 8-unit contro
 
 ## 6. Renderers
 
-- **Markdown** (`md/`): headings, lists (depth may grow by at most one level so items never become indented code), inline formatting with spaces kept outside delimiters, escaping of Markdown syntax at line starts and inline, footnotes collected in order and defined at the end, images saved once per name. Tables are GFM when there are no merges and cells hold only paragraphs; otherwise HTML (or a repeated-value GFM grid with `TablesGFM`).
+- **Markdown** (`md/`): headings, lists (depth may grow by at most one level so items never become indented code), inline formatting with spaces kept outside delimiters (`<strong>`/`<em>`/`<del>` instead of `*` when punctuation at the edge touches a letter or two emphasised runs touch, where CommonMark would not see emphasis), notes inside HTML tables listed as `\[k\]` right after the table, escaping of Markdown syntax at line starts and inline, footnotes collected in order and defined at the end, images saved once per name. Tables are GFM when there are no merges and cells hold only paragraphs; otherwise HTML (or a repeated-value GFM grid with `TablesGFM`).
 - **JSON** (`json.go`): the model with a `type` discriminator; body blocks get `id` `s<section>/b<index>` for use as source locations (for example RAG citations).
 - **Text** (`model.go`): one line per paragraph, table rows with tab-separated cells.
 
@@ -176,7 +177,9 @@ Character shape positions (`PARA_CHAR_SHAPE`) count code units, so 8-unit contro
 | `TestGolden` | hand-written HWPX trees in `testdata/` zipped in memory → `want.md`, `want.gfm.md`, `want.json`, `want.txt` |
 | `TestHWP5MatchesHWPX` | the same fixtures written as HWP 5.0 by `hwp5build_test.go` (compressed and not) → identical model |
 | `TestDetect`, `TestLimits`, `TestHWP5Errors`, `TestCFBCorruption`, `TestAssetNameCannotEscape` | error paths and limits |
-| `md` package tests | link safety, comment escaping, Markdown escaping, list depth, span blow-up timing |
+| `md` package tests | link safety, comment escaping, Markdown escaping (`&`, `!` before links, trailing `#`), emphasis next to punctuation, list depth (also inside notes), notes in HTML tables, span blow-up timing |
+| `TestRowCoveredBySpans`, `TestFieldInsideLink` | the same content in both formats: span-covered empty rows, click-here fields nested in a link |
+| CLI tests | all commands, exit codes, a usage error keeps the `-o` file, asset links relative to the output |
 | `security_test.go` | regressions for review findings: tiny-run time, CFB self-loop memory, sparse tables, `\r` in code spans, shared image budget, no overwrite of existing assets |
 | `TestReal` | real documents outside the repository (`HWPKIT_REAL`): open, render, and find ≥95% of Hangul's own preview words in the model |
 | `FuzzOpen` | both formats, including `Preview` and `Image.Open` |

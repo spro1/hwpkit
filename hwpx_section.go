@@ -10,11 +10,12 @@ import (
 // secParser reads one Contents/sectionN.xml with a token stream, one
 // function per element. Unknown elements are skipped or marked Unknown.
 type secParser struct {
-	pkg  *hwpxPkg
-	h    *header
-	d    *xml.Decoder
-	sec  Section
-	link string // URL of the hyperlink field currently open, if any
+	pkg    *hwpxPkg
+	h      *header
+	d      *xml.Decoder
+	sec    Section
+	link   string // URL of the hyperlink field currently open, if any
+	linkID string // its fieldBegin id; other fields' ends must not close it
 }
 
 // Children of hp:run that carry only layout and are dropped silently.
@@ -119,9 +120,9 @@ func (p *secParser) para(se xml.StartElement, depth int) ([]Block, error) {
 	}
 	lv, list := p.h.paragraph(attr(se, "paraPrIDRef"), attr(se, "styleIDRef"))
 	par := &Paragraph{Level: lv, List: list}
-	outer := p.link // a paragraph inside a cell must not end the outer link
-	p.link = ""
-	defer func() { p.link = outer }()
+	outer, outerID := p.link, p.linkID // a paragraph inside a cell must not end the outer link
+	p.link, p.linkID = "", ""
+	defer func() { p.link, p.linkID = outer, outerID }()
 	var objs []Block
 	for {
 		c, err := p.next()
@@ -277,12 +278,15 @@ func (p *secParser) ctrl(depth int, par *Paragraph) error {
 				if err != nil {
 					return err
 				}
-				p.link = url
+				p.link, p.linkID = url, attr(*c, "id")
 			} else if err := p.d.Skip(); err != nil {
 				return err
 			}
 		case "fieldEnd":
-			p.link = ""
+			// a click-here field inside a link ends without ending the link
+			if ref := attr(*c, "beginIDRef"); ref == "" || p.linkID == "" || ref == p.linkID {
+				p.link, p.linkID = "", ""
+			}
 			if err := p.d.Skip(); err != nil {
 				return err
 			}
@@ -396,6 +400,7 @@ func (p *secParser) table(depth int) (*Table, error) {
 			return nil, err
 		}
 		if c == nil {
+			t.Rows = rowsByAddress(flatten(t.Rows))
 			return t, nil
 		}
 		switch c.Name.Local {

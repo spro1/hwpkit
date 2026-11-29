@@ -8,10 +8,12 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"strconv"
+	"strings"
 	"testing"
 
-	"hwpkit"
-	"hwpkit/md"
+	"github.com/spro1/hwpkit"
+	"github.com/spro1/hwpkit/md"
 )
 
 // HWP 5.0 record tags used by the fixtures below.
@@ -328,3 +330,63 @@ func TestPreview(t *testing.T) {
 		t.Errorf("Preview(hwpx) = %q, %v", got, err)
 	}
 }
+
+// TestRowCoveredBySpans: row 1 has no cells of its own (both cells of row 0
+// span two rows). Both formats must keep it as an empty row, or the HTML
+// table would shift row 2 up.
+func TestRowCoveredBySpans(t *testing.T) {
+	tc := func(col, row, rs int, text string) string {
+		return `<tc><subList><p><run><t>` + text + `</t></run></p></subList><cellAddr colAddr="` + itoa(col) + `" rowAddr="` + itoa(row) + `"/><cellSpan colSpan="1" rowSpan="` + itoa(rs) + `"/></tc>`
+	}
+	sec := `<sec><p><run><tbl><tr>` + tc(0, 0, 2, "a") + tc(1, 0, 2, "b") + `</tr><tr>` + tc(0, 2, 1, "c") + tc(1, 2, 1, "d") + `</tr></tbl></run></p></sec>`
+	hx, err := open(t, hwpx(t, sec, nil))
+	if err != nil {
+		t.Fatal(err)
+	}
+	h5 := hwpkit.H5{DocInfo: docInfo(), Sections: [][]byte{hwpkit.Para(0, 0, 0, hwpkit.Ctl(11, "tbl "), nil, table(1, nil,
+		cell(2, 0, 0, 1, 2, plain(2, "a")), cell(2, 1, 0, 1, 2, plain(2, "b")),
+		cell(2, 0, 2, 1, 1, plain(2, "c")), cell(2, 1, 2, 1, 1, plain(2, "d"))))}}
+	hw, err := open(t, h5.Bytes())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, doc := range map[string]*hwpkit.Document{"hwpx": hx, "hwp5": hw} {
+		rows := doc.Blocks()[0].(*hwpkit.Table).Rows
+		if len(rows) != 3 || len(rows[1]) != 0 || len(rows[2]) != 2 {
+			t.Errorf("%s: rows = %d, want 3 with an empty middle row", name, len(rows))
+		}
+		got := render(t, doc, md.Options{})
+		if strings.Count(string(got), "<tr>") != 3 {
+			t.Errorf("%s: html rows:\n%s", name, got)
+		}
+	}
+}
+
+// TestFieldInsideLink: a click-here field nested in a hyperlink must not end the link.
+func TestFieldInsideLink(t *testing.T) {
+	sec := `<sec><p><run><ctrl><fieldBegin type="HYPERLINK" id="1"><parameters><stringParam name="Command">https\://x.kr;1;0;0;</stringParam></parameters></fieldBegin></ctrl>` +
+		`<t>a</t><ctrl><fieldBegin type="CLICK_HERE" id="2"/></ctrl><t>b</t><ctrl><fieldEnd beginIDRef="2"/></ctrl><t>c</t>` +
+		`<ctrl><fieldEnd beginIDRef="1"/></ctrl><t> d</t></run></p></sec>`
+	hx, err := open(t, hwpx(t, sec, nil))
+	if err != nil {
+		t.Fatal(err)
+	}
+	link := append(binary.LittleEndian.AppendUint32(nil, 0), 0)
+	link = append(link, hwpkit.WStr(`https\://x.kr;1;0;0;`)...)
+	T, C := hwpkit.T, hwpkit.Ctl
+	h5 := hwpkit.H5{DocInfo: docInfo(), Sections: [][]byte{hwpkit.Para(0, 0, 0,
+		cat(C(3, "%hlk"), T("a"), C(3, "%clk"), T("b"), C(4, ""), T("c"), C(4, ""), T(" d")), nil,
+		hwpkit.CtrlHeader(1, "%hlk", link), hwpkit.CtrlHeader(1, "%clk", make([]byte, 8)))}}
+	hw, err := open(t, h5.Bytes())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, doc := range map[string]*hwpkit.Document{"hwpx": hx, "hwp5": hw} {
+		runs := doc.Blocks()[0].(*hwpkit.Paragraph).Runs
+		if len(runs) != 2 || runs[0].Text != "abc" || runs[0].Link != "https://x.kr" || runs[1].Link != "" {
+			t.Errorf("%s: runs = %+v", name, runs)
+		}
+	}
+}
+
+func itoa(n int) string { return strconv.Itoa(n) }

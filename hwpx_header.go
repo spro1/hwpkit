@@ -14,18 +14,14 @@ type paraFmt struct {
 	level    int    // 0-based
 }
 
-type styleInfo struct {
-	level int // heading level derived from the style name, 0 if none
-}
-
 type header struct {
 	chars  map[string]*charFmt
 	paras  map[string]*paraFmt
-	styles map[string]styleInfo
+	styles map[string]int // style id -> heading level from its name, 0 if none
 }
 
 func newHeader() *header {
-	return &header{chars: map[string]*charFmt{}, paras: map[string]*paraFmt{}, styles: map[string]styleInfo{}}
+	return &header{chars: map[string]*charFmt{}, paras: map[string]*paraFmt{}, styles: map[string]int{}}
 }
 
 var styleHeading = regexp.MustCompile(`^(?:개요|Outline|Heading) ?([1-7])$`)
@@ -69,7 +65,7 @@ func (h *header) parse(d *xml.Decoder) error {
 				if lv == 0 {
 					lv = styleLevel(attr(t, "engName"))
 				}
-				h.styles[attr(t, "id")] = styleInfo{level: lv}
+				h.styles[attr(t, "id")] = lv
 			case "heading":
 				if pf != nil {
 					pf.headType, pf.level = attr(t, "type"), attrInt(t, "level")
@@ -111,7 +107,7 @@ func (h *header) paragraph(paraPrID, styleID string) (int, *ListInfo) {
 	if pf != nil && pf.headType == "OUTLINE" {
 		return pf.level + 1, nil
 	}
-	if lv := h.styles[styleID].level; lv > 0 {
+	if lv := h.styles[styleID]; lv > 0 {
 		return lv, nil
 	}
 	if pf != nil && (pf.headType == "NUMBER" || pf.headType == "BULLET") {

@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"hwpkit"
+	"github.com/spro1/hwpkit"
 )
 
 func renderBlocks(t *testing.T, bs ...hwpkit.Block) string {
@@ -109,5 +109,71 @@ func TestHugeSpansStayFast(t *testing.T) {
 	}
 	if d := time.Since(start); d > 2*time.Second {
 		t.Errorf("rendering took %v", d)
+	}
+}
+
+func TestEmphasisBoundaries(t *testing.T) {
+	bold := func(s string) hwpkit.Run { return hwpkit.Run{Text: s, Bold: true} }
+	for _, tc := range []struct {
+		runs []hwpkit.Run
+		want string
+	}{
+		// punctuation at the edge, next to a letter: ** would not be emphasis
+		{[]hwpkit.Run{bold("(주의)"), {Text: "다음"}}, "<strong>(주의)</strong>다음\n"},
+		{[]hwpkit.Run{{Text: "다음"}, bold("「법」")}, "다음<strong>「법」</strong>\n"},
+		// two emphasised runs touching would merge their delimiters
+		{[]hwpkit.Run{bold("굵게"), {Text: "밑줄", Bold: true, Underline: true}}, "<strong>굵게</strong><strong><u>밑줄</u></strong>\n"},
+		// the usual case keeps Markdown syntax
+		{[]hwpkit.Run{{Text: "보통 "}, bold("굵게"), {Text: " 끝"}}, "보통 **굵게** 끝\n"},
+	} {
+		if got := renderBlocks(t, para(tc.runs...)); got != tc.want {
+			t.Errorf("got %q, want %q", got, tc.want)
+		}
+	}
+}
+
+func TestInlineEscapes(t *testing.T) {
+	for _, tc := range []struct {
+		block hwpkit.Block
+		want  string
+	}{
+		{para(hwpkit.Run{Text: "주의!"}, hwpkit.Run{Text: "여기", Link: "http://x.kr"}), "주의\\![여기](http://x.kr)\n"},
+		{para(hwpkit.Run{Text: "&copy; &#60;"}), "\\&copy; \\&#60;\n"},
+		{&hwpkit.Paragraph{Level: 2, Runs: []hwpkit.Run{{Text: "번호 #"}}}, "## 번호 \\#\n"},
+	} {
+		if got := renderBlocks(t, tc.block); got != tc.want {
+			t.Errorf("got %q, want %q", got, tc.want)
+		}
+	}
+}
+
+func TestNoteListDepthFresh(t *testing.T) {
+	note := &hwpkit.Note{Blocks: []hwpkit.Block{&hwpkit.Paragraph{List: &hwpkit.ListInfo{Depth: 1}, Runs: []hwpkit.Run{{Text: "sub"}}}}}
+	// the note is referenced from the list item, so the body ends at depth 0
+	got := renderBlocks(t, &hwpkit.Paragraph{List: &hwpkit.ListInfo{Depth: 0}, Runs: []hwpkit.Run{{Text: "item"}, {Note: note}}})
+	if !strings.Contains(got, "[^1]: - sub") {
+		t.Errorf("note body indented into a code block:\n%q", got)
+	}
+}
+
+func TestNotesInsideHTMLTables(t *testing.T) {
+	note := &hwpkit.Note{Blocks: []hwpkit.Block{para(hwpkit.Run{Text: "표 각주"})}}
+	cell := &hwpkit.Cell{RowSpan: 2, ColSpan: 1, Blocks: []hwpkit.Block{para(hwpkit.Run{Text: "셀"}, hwpkit.Run{Note: note})}}
+	tbl := &hwpkit.Table{Rows: [][]*hwpkit.Cell{{cell}, {}}}
+	got := renderBlocks(t, tbl, para(hwpkit.Run{Text: "본문"}, hwpkit.Run{Note: &hwpkit.Note{Blocks: []hwpkit.Block{para(hwpkit.Run{Text: "본문 각주"})}}}))
+	for _, want := range []string{"셀<sup>[1]</sup>", "</table>\n\n\\[1\\] 표 각주", "본문[^1]", "[^1]: 본문 각주"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("missing %q in:\n%s", want, got)
+		}
+	}
+	if strings.Contains(got, "[^2]") {
+		t.Errorf("table note leaked into footnote numbering:\n%s", got)
+	}
+}
+
+func TestEmphasisPunctuationNextToSpaceStaysMarkdown(t *testing.T) {
+	got := renderBlocks(t, para(hwpkit.Run{Text: "(재해복구)", Bold: true}, hwpkit.Run{Text: " 실시간"}))
+	if got != "**(재해복구)** 실시간\n" {
+		t.Errorf("got %q", got)
 	}
 }

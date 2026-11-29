@@ -1,4 +1,6 @@
-// Command hwpkit converts HWPX documents to Markdown, JSON or text.
+// Command hwpkit converts HWP 5.0 and HWPX documents to Markdown, JSON or text.
+//
+// 본 제품은 한글과컴퓨터의 한/글 문서 파일(.hwp) 공개 문서를 참고하여 개발하였습니다.
 package main
 
 import (
@@ -7,10 +9,11 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
 	"strings"
 
-	"hwpkit"
-	"hwpkit/md"
+	"github.com/spro1/hwpkit"
+	"github.com/spro1/hwpkit/md"
 )
 
 const usage = `usage:
@@ -18,6 +21,8 @@ const usage = `usage:
   hwpkit json <file> [-o out]
   hwpkit text <file> [-o out]
   hwpkit info <file>
+
+본 제품은 한글과컴퓨터의 한/글 문서 파일(.hwp) 공개 문서를 참고하여 개발하였습니다.
 `
 
 func main() { os.Exit(run(os.Args[1:], os.Stdout, os.Stderr)) }
@@ -58,6 +63,27 @@ func run(args []string, stdout, stderr io.Writer) int {
 		return 2
 	}
 
+	// Check every option before touching the output file: a usage error must
+	// not truncate an existing file.
+	var o md.Options
+	if cmd == "md" {
+		o = md.Options{AssetDir: *assets, HeaderFooter: *hf}
+		switch *tables {
+		case "auto":
+		case "gfm":
+			o.Tables = md.TablesGFM
+		default:
+			fmt.Fprintln(stderr, "hwpkit: --tables must be auto or gfm")
+			return 2
+		}
+		// image links must resolve from where the Markdown file lives
+		if *assets != "" && *out != "" {
+			if rel, err := filepath.Rel(filepath.Dir(*out), *assets); err == nil {
+				o.AssetPrefix = filepath.ToSlash(rel)
+			}
+		}
+	}
+
 	doc, err := hwpkit.OpenFile(file)
 	if err != nil {
 		fail(stderr, err)
@@ -76,15 +102,6 @@ func run(args []string, stdout, stderr io.Writer) int {
 
 	switch cmd {
 	case "md":
-		o := md.Options{AssetDir: *assets, HeaderFooter: *hf}
-		switch *tables {
-		case "auto":
-		case "gfm":
-			o.Tables = md.TablesGFM
-		default:
-			fmt.Fprintln(stderr, "hwpkit: --tables must be auto or gfm")
-			return 2
-		}
 		err = md.Render(w, doc, o)
 	case "json":
 		enc := json.NewEncoder(w)

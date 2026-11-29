@@ -10,8 +10,10 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 
-	"hwpkit"
+	"github.com/spro1/hwpkit"
 )
 
 // TableMode selects how tables with merged cells or nested blocks are written.
@@ -38,6 +40,10 @@ type renderer struct {
 
 	listDepth int // depth of the list item just written, -1 after any other block
 	gridCells int // table grid slots built so far in this render
+
+	// Notes referenced inside HTML tables, where "[^n]" does not work; they
+	// are listed right after the table.
+	tableNotes []*hwpkit.Note
 }
 
 // Render writes doc as Markdown.
@@ -73,6 +79,7 @@ func Render(w io.Writer, doc *hwpkit.Document, o Options) error {
 	}
 	// notes may contain notes, so the list can grow while we walk it
 	for i := 0; i < len(r.notes); i++ {
+		r.listDepth = -1 // a note starts fresh; body list depth must not leak in
 		body, err := r.blocks(r.notes[i].Blocks, "\n\n")
 		if err != nil {
 			return err
@@ -162,7 +169,11 @@ func (r *renderer) paragraph(p *hwpkit.Paragraph, prevDepth int) string {
 	}
 	switch {
 	case p.Level >= 1 && p.Level <= 6:
-		return strings.Repeat("#", p.Level) + " " + strings.TrimSpace(strings.ReplaceAll(text, "\\\n", " "))
+		h := strings.TrimSpace(strings.ReplaceAll(text, "\\\n", " "))
+		if strings.HasSuffix(h, "#") { // " #" at the end would be read as a closing sequence
+			h = h[:len(h)-1] + `\#`
+		}
+		return strings.Repeat("#", p.Level) + " " + h
 	case p.Level >= 7:
 		return "**" + escapeLineStarts(strings.TrimSpace(text)) + "**"
 	case p.List != nil:
@@ -183,20 +194,70 @@ func (r *renderer) paragraph(p *hwpkit.Paragraph, prevDepth int) string {
 // runs renders inline text; paragraph line breaks become backslash hard breaks.
 func (r *renderer) runs(rs []hwpkit.Run) string {
 	var b strings.Builder
-	for _, run := range rs {
+	for i, run := range rs {
 		if run.Note != nil {
 			r.notes = append(r.notes, run.Note)
 			fmt.Fprintf(&b, "[^%d]", len(r.notes))
 			continue
 		}
-		b.WriteString(inline(run))
+		piece := inline(run, emphasisAsHTML(rs, i))
+		if s := b.String(); strings.HasPrefix(piece, "[") && strings.HasSuffix(s, "!") {
+			// "!" right before a link would turn it into an image
+			b.Reset()
+			b.WriteString(s[:len(s)-1] + `\!`)
+		}
+		b.WriteString(piece)
 	}
 	// \r is a line ending to CommonMark too; models from other sources may carry it
 	s := strings.NewReplacer("\r\n", "\n", "\r", "\n").Replace(b.String())
 	return strings.ReplaceAll(strings.Trim(s, "\n"), "\n", "\\\n")
 }
 
-func inline(run hwpkit.Run) string {
+func hasEmphasis(r hwpkit.Run) bool { return r.Bold || r.Italic || r.Strike }
+
+func isPunct(r rune) bool { return unicode.IsPunct(r) || unicode.IsSymbol(r) }
+
+// emphasisAsHTML reports whether run i must use <strong>/<em>/<del> instead
+// of * delimiters. CommonMark ignores a delimiter that sits between a letter
+// and punctuation ("**(주의)**다음"), and two emphasised runs that touch
+// would merge their delimiters ("**a****b**").
+func emphasisAsHTML(rs []hwpkit.Run, i int) bool {
+	run := rs[i]
+	core := strings.TrimSpace(run.Text)
+	if !hasEmphasis(run) || core == "" {
+		return false
+	}
+	// The character just outside each delimiter: the run's own outer space,
+	// else the neighbouring run's edge (0 at the paragraph's edge).
+	var before, after rune
+	switch {
+	case core != run.Text && unicode.IsSpace(firstRune(run.Text)):
+		before = ' '
+	case i > 0:
+		before = lastRune(rs[i-1].Text)
+	}
+	switch {
+	case core != run.Text && unicode.IsSpace(lastRune(run.Text)):
+		after = ' '
+	case i+1 < len(rs):
+		after = firstRune(rs[i+1].Text)
+	}
+	letter := func(r rune) bool { return r != 0 && !unicode.IsSpace(r) && !isPunct(r) }
+	// punctuation inside the delimiter next to a letter outside it breaks flanking
+	if isPunct(firstRune(core)) && letter(before) || isPunct(lastRune(core)) && letter(after) {
+		return true
+	}
+	touches := func(a, b hwpkit.Run) bool { // a directly followed by b, no space between
+		return a.Note == nil && b.Note == nil && hasEmphasis(a) && hasEmphasis(b) &&
+			a.Text != "" && b.Text != "" && !unicode.IsSpace(lastRune(a.Text)) && !unicode.IsSpace(firstRune(b.Text))
+	}
+	return i > 0 && touches(rs[i-1], run) || i+1 < len(rs) && touches(run, rs[i+1])
+}
+
+func firstRune(s string) rune { r, _ := utf8.DecodeRuneInString(s); return r }
+func lastRune(s string) rune  { r, _ := utf8.DecodeLastRuneInString(s); return r }
+
+func inline(run hwpkit.Run, asHTML bool) string {
 	// emphasis delimiters must touch non-space text, so keep outer spaces outside
 	core := strings.TrimSpace(run.Text)
 	if core == "" {
@@ -214,15 +275,18 @@ func inline(run hwpkit.Run) string {
 	if run.Underline {
 		s = "<u>" + s + "</u>"
 	}
-	if run.Strike {
-		s = "~~" + s + "~~"
+	wrap := func(on bool, md, tag string) {
+		switch {
+		case !on:
+		case asHTML:
+			s = "<" + tag + ">" + s + "</" + tag + ">"
+		default:
+			s = md + s + md
+		}
 	}
-	if run.Italic {
-		s = "*" + s + "*"
-	}
-	if run.Bold {
-		s = "**" + s + "**"
-	}
+	wrap(run.Strike, "~~", "del")
+	wrap(run.Italic, "*", "em")
+	wrap(run.Bold, "**", "strong")
 	if u := safeURL(run.Link); u != "" {
 		s = "[" + s + "](" + mdDest(u) + ")"
 	}
@@ -230,7 +294,7 @@ func inline(run hwpkit.Run) string {
 }
 
 var mdEscaper = strings.NewReplacer(`\`, `\\`, `*`, `\*`, `_`, `\_`, `[`, `\[`, `]`, `\]`,
-	`<`, `\<`, `>`, `\>`, `|`, `\|`, "`", "\\`", `~`, `\~`)
+	`<`, `\<`, `>`, `\>`, `|`, `\|`, "`", "\\`", `~`, `\~`, `&`, `\&`)
 
 func escape(s string) string { return mdEscaper.Replace(s) }
 

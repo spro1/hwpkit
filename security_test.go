@@ -14,8 +14,8 @@ import (
 	"testing"
 	"time"
 
-	"hwpkit"
-	"hwpkit/md"
+	"github.com/spro1/hwpkit"
+	"github.com/spro1/hwpkit/md"
 )
 
 // allocs returns the bytes allocated by fn.

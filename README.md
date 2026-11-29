@@ -9,7 +9,7 @@ Status v0.2: both formats are read into one document model. HWP 3.x and older re
 ## CLI
 
 ```console
-$ go install hwpkit/cmd/hwpkit@latest   # module path will change once the repository is published
+$ go install github.com/spro1/hwpkit/cmd/hwpkit@latest   # private repo: set GOPRIVATE=github.com/spro1/*
 $ hwpkit md report.hwp -o report.md --assets ./img
 $ hwpkit md report.hwpx --tables gfm      # merged tables as GFM too (values repeated)
 $ hwpkit json report.hwpx > report.json
@@ -56,8 +56,9 @@ for _, b := range doc.Blocks() {
 | Numbered / bulleted paragraph | `1.` / `-`, indented by depth |
 | Table without merges | GFM table |
 | Merged cells, or tables/images inside cells | HTML `<table>` (`--tables gfm` repeats values instead) |
-| Image | saved and linked as `![](path)` with `--assets`, otherwise `[이미지: name]` |
-| Footnote / endnote | `[^n]` with definitions at the end |
+| Image | saved and linked as `![](path)` with `--assets` (links relative to the `-o` file), otherwise `[이미지: name]` |
+| Bold / italic / strikethrough | `**` / `*` / `~~`; `<strong>` / `<em>` / `<del>` where punctuation at the edge touches a letter (`<strong>「법」</strong>에`) |
+| Footnote / endnote | `[^n]` with definitions at the end; inside HTML tables `<sup>[k]</sup>` with the note listed right after the table |
 | Equation | code span with the original script |
 | Header / footer | omitted by default, `--header-footer` includes them |
 | Text inside text boxes and shapes | regular paragraphs (also inside grouped shapes) |
@@ -95,7 +96,7 @@ hwpkit is meant to open untrusted files.
 ```console
 $ go test ./...
 $ go test -update .                     # rewrite golden files (testdata/*/want.*)
-$ HWPKIT_REAL='~/docs/*.hwp*' go test -run TestReal .   # real documents: open + ≥95% of preview words found
+$ HWPKIT_REAL="$HOME/docs/*.hwp*" go test -run TestReal .   # real documents: open + ≥95% of preview words found
 $ go test -run '^$' -fuzz FuzzOpen -fuzztime 60s .
 ```
 
@@ -105,6 +106,8 @@ Only self-made documents belong in `testdata/real/`. Public-sector documents car
 
 ## Notice
 
-<!-- TODO: confirm the exact wording and conditions required by the Hancom specification and replace -->
 본 제품은 한글과컴퓨터의 한/글 문서 파일(.hwp) 공개 문서를 참고하여 개발하였습니다.
+
 (This product was developed with reference to the HWP document file format specification published by Hancom Inc.)
+
+The specification ("한글 문서 파일 구조 5.0", revision 1.3) requires this notice in the product's user interface, manual, help and source. hwpkit carries it in this README and README.ko.md, in `hwpkit` CLI help, in the package documentation (`model.go`) and in [NOTICE](NOTICE). The specification itself is not redistributed here.

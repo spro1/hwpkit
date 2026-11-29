@@ -5,7 +5,7 @@ import (
 	"html"
 	"strings"
 
-	"hwpkit"
+	"github.com/spro1/hwpkit"
 )
 
 // Cell addresses and spans come straight from the file, so grids are bounded:
@@ -23,7 +23,10 @@ func (r *renderer) table(t *hwpkit.Table) (string, error) {
 	if grid != nil && (r.o.Tables == TablesGFM || simple(t, grid)) && gfmSizeOK(t, grid) {
 		out = r.gfm(grid)
 	} else {
-		out, err = r.html(t)
+		r.tableNotes = nil
+		if out, err = r.html(t); err == nil {
+			out, err = r.appendTableNotes(out)
+		}
 	}
 	if err != nil {
 		return "", err
@@ -180,6 +183,22 @@ func (r *renderer) html(t *hwpkit.Table) (string, error) {
 	return b.String(), nil
 }
 
+// appendTableNotes lists the notes referenced as <sup>[k]</sup> inside an
+// HTML table right after it.
+func (r *renderer) appendTableNotes(out string) (string, error) {
+	notes := r.tableNotes
+	r.tableNotes = nil
+	for k, n := range notes {
+		r.listDepth = -1
+		body, err := r.blocks(n.Blocks, " ")
+		if err != nil {
+			return "", err
+		}
+		out += fmt.Sprintf("\n\n\\[%d\\] %s", k+1, body)
+	}
+	return out, nil
+}
+
 func (r *renderer) htmlBlocks(bs []hwpkit.Block) (string, error) {
 	var parts []string
 	for _, blk := range bs {
@@ -222,8 +241,8 @@ func (r *renderer) htmlRuns(rs []hwpkit.Run) string {
 	var b strings.Builder
 	for _, run := range rs {
 		if run.Note != nil {
-			r.notes = append(r.notes, run.Note)
-			fmt.Fprintf(&b, "<sup>%d</sup>", len(r.notes))
+			r.tableNotes = append(r.tableNotes, run.Note)
+			fmt.Fprintf(&b, "<sup>[%d]</sup>", len(r.tableNotes))
 			continue
 		}
 		s := strings.ReplaceAll(html.EscapeString(run.Text), "\n", "<br>")

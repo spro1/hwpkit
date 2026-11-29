@@ -23,7 +23,10 @@ type hwpxPkg struct {
 
 type hpfItem struct{ href, mediaType string }
 
-var sectionName = regexp.MustCompile(`^Contents/section(\d+)\.xml$`)
+var (
+	sectionName = regexp.MustCompile(`^Contents/section(\d+)\.xml$`)
+	xmlVersion  = regexp.MustCompile(`xmlVersion="([^"]*)"`)
+)
 
 func openHWPX(r io.ReaderAt, size int64, lim Limits) (*Document, error) {
 	zr, err := zip.NewReader(r, size)
@@ -49,7 +52,7 @@ func openHWPX(r io.ReaderAt, size int64, lim Limits) (*Document, error) {
 		return nil, err
 	}
 	if v, err := p.readSmall("version.xml"); err == nil {
-		if m := regexp.MustCompile(`xmlVersion="([^"]*)"`).FindStringSubmatch(v); m != nil {
+		if m := xmlVersion.FindStringSubmatch(v); m != nil {
 			doc.Meta.Version = m[1]
 		}
 	}
@@ -195,7 +198,7 @@ func (p *hwpxPkg) image(id string) *Image {
 		img.open = func() (io.ReadCloser, error) {
 			rc, err := f.Open()
 			if err != nil {
-				return nil, err
+				return nil, fmt.Errorf("%w: image %s: %v", ErrMalformed, f.Name, err)
 			}
 			return struct {
 				io.Reader

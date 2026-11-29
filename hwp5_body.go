@@ -12,10 +12,11 @@ import (
 // form a tree by level: a record's subtree is every following record with
 // a greater level.
 type h5Section struct {
-	p    *hwp5
-	recs []record
-	sec  Section
-	link string // URL of the hyperlink field currently open
+	p      *hwp5
+	recs   []record
+	sec    Section
+	link   string // URL of the hyperlink field currently open
+	fields []bool // open fields, innermost last; true for the hyperlink
 }
 
 // Drawing objects by their shape component id, named as HWPX names them
@@ -85,9 +86,9 @@ func (s *h5Section) para(i, depth int) ([]Block, error) {
 	}
 	lv, list := s.p.h.paragraph(strconv.Itoa(paraShape), strconv.Itoa(style))
 	par := &Paragraph{Level: lv, List: list}
-	outer := s.link // a paragraph inside a cell must not end the outer link
-	s.link = ""
-	defer func() { s.link = outer }()
+	outer, outerFields := s.link, s.fields // a paragraph inside a cell must not end the outer link
+	s.link, s.fields = "", nil
+	defer func() { s.link, s.fields = outer, outerFields }()
 
 	var text []byte
 	var shapes [][2]uint32 // (position, char shape id)
@@ -151,9 +152,14 @@ func (s *h5Section) para(i, depth int) ([]Block, error) {
 			buf = append(buf, ' ')
 		case ch == 24:
 			buf = append(buf, '-')
-		case ch == 4: // field end
+		case ch == 4: // field end: closes the innermost field
 			flush()
-			s.link = ""
+			if n := len(s.fields); n == 0 || s.fields[n-1] {
+				s.link = ""
+			}
+			if n := len(s.fields); n > 0 {
+				s.fields = s.fields[:n-1]
+			}
 		case ext:
 			flush()
 			if nextCtrl < len(ctrls) {
@@ -170,7 +176,8 @@ func (s *h5Section) para(i, depth int) ([]Block, error) {
 
 func (s *h5Section) ctrl(j, depth int, par *Paragraph, objs *[]Block) error {
 	d := s.recs[j].data
-	switch id := ctrlID(d); id {
+	id := ctrlID(d)
+	switch id {
 	case "tbl ":
 		t, err := s.table(j, depth+1)
 		if err != nil {
@@ -216,12 +223,16 @@ func (s *h5Section) ctrl(j, depth int, par *Paragraph, objs *[]Block) error {
 			cmd, _ := wstr(d[9:])
 			s.link = linkFromCommand(cmd)
 		}
+		s.fields = append(s.fields, true)
 	case "tcps":
 		*objs = append(*objs, &Unknown{CtrlID: "compose"})
 	case "tdut":
 		*objs = append(*objs, &Unknown{CtrlID: "dutmal"})
 	}
-	// secd, cold, atno, nwno, pgct, pghd, bokm, other fields: layout only
+	// secd, cold, atno, nwno, pgct, pghd, bokm: layout only
+	if id != "%hlk" && strings.HasPrefix(id, "%") {
+		s.fields = append(s.fields, false) // other fields (click-here, date …): text only
+	}
 	return nil
 }
 
@@ -279,7 +290,7 @@ func (s *h5Section) table(j, depth int) (*Table, error) {
 		return nil, err
 	}
 	t := &Table{}
-	rows := map[int][]*Cell{}
+	var cells []*Cell
 	seenTable := false
 	l := s.recs[j].level + 1
 	for k, e := j+1, s.end(j); k < e; {
@@ -305,21 +316,14 @@ func (s *h5Section) table(j, depth int) (*Table, error) {
 					c.Col, c.Row = int(le.Uint16(d[8:])), int(le.Uint16(d[10:]))
 					c.ColSpan, c.RowSpan = max(1, int(le.Uint16(d[12:]))), max(1, int(le.Uint16(d[14:])))
 				}
-				rows[c.Row] = append(rows[c.Row], c)
+				cells = append(cells, c)
 			}
 			k = max(next, k+1)
 		default:
 			k = s.end(k)
 		}
 	}
-	keys := make([]int, 0, len(rows))
-	for r := range rows {
-		keys = append(keys, r)
-	}
-	sort.Ints(keys)
-	for _, r := range keys {
-		t.Rows = append(t.Rows, rows[r])
-	}
+	t.Rows = rowsByAddress(cells)
 	return t, nil
 }
 

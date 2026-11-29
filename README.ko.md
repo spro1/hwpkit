@@ -9,7 +9,7 @@ HWP 5.0(.hwp)과 HWPX(.hwpx) 문서를 구조를 살려 Markdown, JSON, 평문�
 ## CLI
 
 ```console
-$ go install hwpkit/cmd/hwpkit@latest   # 모듈 경로는 저장소 공개 후 바뀝니다
+$ go install github.com/spro1/hwpkit/cmd/hwpkit@latest   # private 저장소: GOPRIVATE=github.com/spro1/* 설정 필요
 $ hwpkit md report.hwp -o report.md --assets ./img
 $ hwpkit md report.hwpx --tables gfm      # 병합 표도 GFM으로 (값 반복)
 $ hwpkit json report.hwpx > report.json
@@ -19,6 +19,8 @@ format: HWP 5.1.0.1
 title: 업무 절차서
 sections: 1  paragraphs: 478  tables: 62  images: 53
 ```
+
+종료 코드: 0 성공, 1 문서를 읽거나 쓰지 못함, 2 사용법 오류.
 
 ## 라이브러리
 
@@ -44,6 +46,8 @@ for _, b := range doc.Blocks() {
 }
 ```
 
+일반 진입점은 `hwpkit.Open(r io.ReaderAt, size int64, opts...)`이고, `WithLimits`로 자원 상한을 조일 수 있습니다.
+
 ## 출력 규칙
 
 | 요소 | Markdown |
@@ -52,8 +56,9 @@ for _, b := range doc.Blocks() {
 | 번호·글머리표 문단 | `1.` / `-`, 깊이만큼 들여쓰기 |
 | 병합 없는 표 | GFM 표 |
 | 병합 또는 셀 안의 표·그림 | HTML `<table>` (`--tables gfm`이면 값을 반복해 GFM) |
-| 그림 | `--assets` 있으면 저장 후 `![](경로)`, 없으면 `[이미지: 이름]` |
-| 각주·미주 | `[^n]`과 문서 끝 정의 |
+| 그림 | `--assets` 있으면 저장 후 `![](경로)`(경로는 `-o` 파일 기준 상대 경로), 없으면 `[이미지: 이름]` |
+| 굵게·기울임·취소선 | `**`·`*`·`~~`. 가장자리 문장부호가 글자와 맞닿으면 `<strong>`·`<em>`·`<del>` (`<strong>「법」</strong>에`) |
+| 각주·미주 | `[^n]`과 문서 끝 정의. HTML 표 안에서는 `<sup>[k]</sup>`, 각주는 표 바로 뒤에 나열 |
 | 수식 | 코드 스팬에 원문 |
 | 머리말·꼬리말 | 기본 생략, `--header-footer`로 포함 |
 | 글상자·도형 안의 글자 | 일반 문단으로 출력 (묶음 개체 안까지) |
@@ -92,7 +97,7 @@ for _, b := range doc.Blocks() {
 ```console
 $ go test ./...
 $ go test -update .                     # 골든 파일 갱신 (testdata/*/want.*)
-$ HWPKIT_REAL='~/docs/*.hwp*' go test -run TestReal .   # 실물 문서: 열기 + 미리보기 단어 95% 이상 일치
+$ HWPKIT_REAL="$HOME/docs/*.hwp*" go test -run TestReal .   # 실물 문서: 열기 + 미리보기 단어 95% 이상 일치
 $ go test -run '^$' -fuzz FuzzOpen -fuzztime 60s .
 ```
 
@@ -102,5 +107,6 @@ HWP 5.0 테스트 파일은 `hwp5build_test.go`의 테스트용 작성기로 코
 
 ## 고지
 
-<!-- TODO: 한컴 공개 규격 문서의 정확한 고지 문구와 조건을 확인해 교체 -->
 본 제품은 한글과컴퓨터의 한/글 문서 파일(.hwp) 공개 문서를 참고하여 개발하였습니다.
+
+한컴 공개 규격("한글 문서 파일 구조 5.0", revision 1.3)은 이 문구를 제품의 사용자 인터페이스, 매뉴얼, 도움말, 소스에 모두 기재하도록 요구합니다. hwpkit은 이 README와 README.md, `hwpkit` CLI 도움말, 패키지 문서(`model.go`), [NOTICE](NOTICE)에 기재합니다. 규격 문서 자체는 저장소에 포함하지 않습니다.
