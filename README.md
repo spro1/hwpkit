@@ -1,98 +1,110 @@
 # hwpkit
 
-HWP 5.0(.hwp)과 HWPX(.hwpx) 문서를 구조를 살려 Markdown, JSON, 평문으로 바꾸는 순수 Go 라이브러리와 CLI입니다. cgo와 외부 의존성이 없습니다 (CFB 리더도 직접 구현).
+English | [한국어](README.ko.md)
 
-현재 v0.2: 두 형식을 같은 문서 모델로 읽습니다. HWP 3.x 이하는 `ErrUnsupportedVersion`, 암호·배포용 문서는 `ErrEncrypted`입니다.
+A pure Go library and CLI that reads HWP 5.0 (`.hwp`) and HWPX (`.hwpx`) documents, the formats of the Hangul word processor, and converts them to Markdown, JSON or plain text while keeping their structure. No cgo and no third-party dependencies; even the OLE/CFB container reader is built in.
+
+Status v0.2: both formats are read into one document model. HWP 3.x and older return `ErrUnsupportedVersion`; password-protected and distribution documents return `ErrEncrypted`.
 
 ## CLI
 
 ```console
-$ go install hwpkit/cmd/hwpkit@latest   # 모듈 경로는 저장소 공개 후 바뀝니다
+$ go install hwpkit/cmd/hwpkit@latest   # module path will change once the repository is published
 $ hwpkit md report.hwp -o report.md --assets ./img
-$ hwpkit md report.hwpx --tables gfm      # 병합 표도 GFM으로 (값 반복)
+$ hwpkit md report.hwpx --tables gfm      # merged tables as GFM too (values repeated)
 $ hwpkit json report.hwpx > report.json
 $ hwpkit text report.hwpx
 $ hwpkit info report.hwp
 format: HWP 5.1.0.1
-title: 업무 절차서
+title: Operating procedure
 sections: 1  paragraphs: 478  tables: 62  images: 53
 ```
 
-## 라이브러리
+Exit codes: 0 success, 1 the document could not be read or written, 2 usage error.
+
+## Library
 
 ```go
-doc, err := hwpkit.OpenFile("report.hwp") // 확장자가 아니라 시그니처로 판별 (.hwp, .hwpx)
+doc, err := hwpkit.OpenFile("report.hwp") // format detected from the signature, not the extension
 if errors.Is(err, hwpkit.ErrEncrypted) { ... }
 
 md.Render(os.Stdout, doc, md.Options{AssetDir: "img"})
-json.NewEncoder(os.Stdout).Encode(doc) // 본문 블록마다 "s0/b12" 같은 위치 id
+json.NewEncoder(os.Stdout).Encode(doc) // every body block carries a source id such as "s0/b12"
 doc.WriteText(os.Stdout)
 doc.Meta // Format "HWP"/"HWPX", Version, Title, Author, Created
 
-text, err := hwpkit.Preview(r, size) // 한글이 저장한 미리보기 텍스트. 빠르지만 앞부분만
+text, err := hwpkit.Preview(r, size) // preview text stored by Hangul: fast, but only the beginning
 
 for _, b := range doc.Blocks() {
     switch v := b.(type) {
-    case *hwpkit.Paragraph: // v.Level, v.List, v.Text(), v.Runs (Run.Note = 각주·미주)
+    case *hwpkit.Paragraph: // v.Level, v.List, v.Text(), v.Runs (Run.Note = footnote/endnote)
     case *hwpkit.Table:     // v.Rows, Cell.RowSpan/ColSpan, Cell.Blocks
     case *hwpkit.Image:     // v.Open()
-    case *hwpkit.Equation:  // v.Script (한글 수식 원문)
-    case *hwpkit.Unknown:   // 해석하지 않은 개체. 버리지 않고 표시
+    case *hwpkit.Equation:  // v.Script (Hangul equation script, verbatim)
+    case *hwpkit.Unknown:   // a control not interpreted; kept so the loss is visible
     }
 }
 ```
 
-## 출력 규칙
+`hwpkit.Open(r io.ReaderAt, size int64, opts...)` is the general entry point; `WithLimits` tightens the resource limits.
 
-| 요소 | Markdown |
+## Markdown output
+
+| Element | Markdown |
 |---|---|
-| 개요 수준 1~6 / 7 | `#`~`######` / 굵은 문단 |
-| 번호·글머리표 문단 | `1.` / `-`, 깊이만큼 들여쓰기 |
-| 병합 없는 표 | GFM 표 |
-| 병합 또는 셀 안의 표·그림 | HTML `<table>` (`--tables gfm`이면 값을 반복해 GFM) |
-| 그림 | `--assets` 있으면 저장 후 `![](경로)`, 없으면 `[이미지: 이름]` |
-| 각주·미주 | `[^n]`과 문서 끝 정의 |
-| 수식 | 코드 스팬에 원문 |
-| 머리말·꼬리말 | 기본 생략, `--header-footer`로 포함 |
-| 글상자·도형 안의 글자 | 일반 문단으로 출력 (묶음 개체 안까지) |
-| 글자 없는 도형, 기타 개체 | `<!-- hwpkit: unsupported control 'rect' -->` |
-| 링크 | `http`, `https`, `mailto`, `ftp`, 상대 경로만. `javascript:` 등은 링크를 버리고 글자만 남김 |
+| Outline level 1–6 / 7 | `#`–`######` / bold paragraph |
+| Numbered / bulleted paragraph | `1.` / `-`, indented by depth |
+| Table without merges | GFM table |
+| Merged cells, or tables/images inside cells | HTML `<table>` (`--tables gfm` repeats values instead) |
+| Image | saved and linked as `![](path)` with `--assets`, otherwise `[이미지: name]` |
+| Footnote / endnote | `[^n]` with definitions at the end |
+| Equation | code span with the original script |
+| Header / footer | omitted by default, `--header-footer` includes them |
+| Text inside text boxes and shapes | regular paragraphs (also inside grouped shapes) |
+| Shapes without text, other controls | `<!-- hwpkit: unsupported control 'rect' -->` |
+| Links | only `http`, `https`, `mailto`, `ftp` and relative links; others such as `javascript:` keep the text and drop the link |
 
-## 알려진 한계
+## Known limitations
 
-- 제목 수준은 추정입니다. 문단 모양이 개요(OUTLINE)이면 그 수준, 아니면 스타일 이름(`개요 N`, `Outline N`, `Heading N`, `제목`)으로 정합니다. 사용자가 개요 스타일을 다른 용도로 바꿔 쓴 문서에서는 틀릴 수 있습니다.
-- 자동 번호(개요 번호, 문단 번호)는 파일에 글자로 들어 있지 않아 출력하지 않습니다. 번호 문단은 `1.` 목록으로 나옵니다.
-- 본문 줄 앞의 들여쓰기 공백은 Markdown 코드 블록이 되지 않도록 지웁니다 (JSON과 평문에는 그대로 남습니다).
-- 하이퍼링크 URL 해석과 표 캡션의 HWP 5.0 레코드 위치는 실물 파일로 확인하지 못했습니다.
-- 암호가 걸린 문서와 배포용 문서는 `ErrEncrypted`로 거부합니다 (배포용 복호화는 v0.3 예정).
-- 필드(누름틀 등)는 안의 글자만 남깁니다. 변경 추적, 메모, 글맵시는 읽지 않습니다.
-- `Image.Name`은 형식마다 다릅니다 (HWPX `image1.png`, HWP `BIN0001.png`).
+- Heading levels are inferred: the outline level of the paragraph shape if set, otherwise the style name (`개요 N`, `Outline N`, `Heading N`, `제목`). Documents that repurpose outline styles can come out wrong.
+- Automatic numbering (outline and paragraph numbers) is not stored as text, so it is not emitted; numbered paragraphs become `1.` list items.
+- Leading indentation of body lines is removed in Markdown so it does not turn into code blocks (JSON and text keep it).
+- The hyperlink command format and the HWP 5.0 record position of table captions have not been confirmed against real files.
+- Password-protected and distribution documents are refused with `ErrEncrypted` (decrypting distribution documents is planned for v0.3).
+- Fields (such as click-here fields) keep only their text. Track changes, memos and text art are not read.
+- `Image.Name` differs by format (HWPX `image1.png`, HWP `BIN0001.png`).
 
-## 안전성
+## Safety
 
-신뢰할 수 없는 파일을 넣는 용도를 전제로 합니다.
+hwpkit is meant to open untrusted files.
 
-- 압축 해제 총량(`Limits.MaxDecompressed`, 기본 512MB), 파일 크기, 중첩 깊이(기본 32)에 상한이 있고, 넘으면 `ErrLimit`입니다.
-- CFB 섹터 체인의 순환, 범위 밖 섹터, 크기 조작은 `ErrMalformed`입니다. 레코드 크기는 남은 스트림 길이와 대조합니다.
-- `Open`과 `Preview`에서 패닉은 `ErrMalformed`로 바뀝니다.
-- 그림 저장 시 파일 이름을 정규화해 `--assets` 폴더 밖에는 쓰지 않습니다.
-- Markdown 출력: 위험한 링크 스킴을 버리고, HTML 주석·표 셀·코드 스팬이 깨지지 않게 이스케이프합니다. 병합 크기를 부풀린 표는 격자를 만들지 않고 HTML로 냅니다.
-- `go test -fuzz FuzzOpen`으로 두 형식을 함께 퍼징합니다.
+- Input size, total decompressed bytes (`Limits.MaxDecompressed`, 512 MB by default) and nesting depth (32) are bounded; exceeding them returns `ErrLimit`.
+- CFB sector-chain loops, out-of-range sectors and forged sizes return `ErrMalformed`; record sizes are checked against the remaining stream.
+- Panics inside `Open` and `Preview` are converted to `ErrMalformed`.
+- Image file names are sanitized and never written outside `--assets`; existing files there are never overwritten. All image reads of one document share one decompression allowance.
+- Markdown output drops unsafe link schemes and escapes HTML comments, table cells and code spans; tables with inflated spans are emitted as HTML without building a grid.
+- `go test -fuzz FuzzOpen` fuzzes both formats together.
 
-## 개발
+## Documentation
+
+- [Architecture](docs/architecture.md): packages, data flow, how both parsers work, safety design
+- Korean only: [design](docs/design.ko.md) (goals, non-goals, prior art, phases) and [implementation notes](docs/implementation.ko.md) (spec values confirmed on real files, decisions and changes)
+
+## Development
 
 ```console
 $ go test ./...
-$ go test -update .                     # 골든 파일 갱신 (testdata/*/want.*)
-$ HWPKIT_REAL='~/docs/*.hwp*' go test -run TestReal .   # 실물 문서: 열기 + 미리보기 단어 95% 이상 일치
+$ go test -update .                     # rewrite golden files (testdata/*/want.*)
+$ HWPKIT_REAL='~/docs/*.hwp*' go test -run TestReal .   # real documents: open + ≥95% of preview words found
 $ go test -run '^$' -fuzz FuzzOpen -fuzztime 60s .
 ```
 
-HWP 5.0 테스트 파일은 `hwp5build_test.go`의 테스트용 작성기로 코드에서 만듭니다. `TestHWP5MatchesHWPX`가 같은 내용의 .hwp와 .hwpx가 같은 모델이 되는지 확인합니다.
+HWP 5.0 test files are generated in code by the test-only writer in `hwp5build_test.go`. `TestHWP5MatchesHWPX` checks that the same content saved as `.hwp` and `.hwpx` yields the same model.
 
-`testdata/real/`에는 직접 만든 문서만 둡니다. 공공기관 문서는 라이선스가 제각각이라 저장소에 넣지 않습니다 (`.gitignore` 처리).
+Only self-made documents belong in `testdata/real/`. Public-sector documents carry varying licenses and are kept out of the repository (`.gitignore`).
 
-## 고지
+## Notice
 
-<!-- TODO: 한컴 공개 규격 문서의 정확한 고지 문구와 조건을 확인해 교체 -->
+<!-- TODO: confirm the exact wording and conditions required by the Hancom specification and replace -->
 본 제품은 한글과컴퓨터의 한/글 문서 파일(.hwp) 공개 문서를 참고하여 개발하였습니다.
+(This product was developed with reference to the HWP document file format specification published by Hancom Inc.)
