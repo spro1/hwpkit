@@ -1,0 +1,342 @@
+// Package md renders a hwpkit.Document as GitHub-flavored Markdown.
+package md
+
+import (
+	"fmt"
+	"io"
+	"net/url"
+	"os"
+	"path"
+	"path/filepath"
+	"regexp"
+	"strings"
+
+	"hwpkit"
+)
+
+// TableMode selects how tables with merged cells or nested blocks are written.
+type TableMode int
+
+const (
+	TablesAuto TableMode = iota // HTML <table> when GFM cannot express the table
+	TablesGFM                   // always GFM; merged values are repeated, nested blocks flattened
+)
+
+// Options controls rendering.
+type Options struct {
+	Tables       TableMode
+	AssetDir     string // save images here; empty writes "[이미지: name]" placeholders
+	AssetPrefix  string // link prefix for saved images; defaults to AssetDir
+	HeaderFooter bool   // include section headers and footers
+}
+
+type renderer struct {
+	o     Options
+	notes []*hwpkit.Note
+	saved map[string]string // image name -> link
+	used  map[string]bool   // asset file names taken
+
+	listDepth int // depth of the list item just written, -1 after any other block
+}
+
+// Render writes doc as Markdown.
+func Render(w io.Writer, doc *hwpkit.Document, o Options) error {
+	r := &renderer{o: o, saved: map[string]string{}, used: map[string]bool{}, listDepth: -1}
+	var parts []string
+	add := func(bs []hwpkit.Block) error {
+		for _, b := range bs {
+			s, err := r.block(b)
+			if err != nil {
+				return err
+			}
+			if s != "" {
+				parts = append(parts, s)
+			}
+		}
+		return nil
+	}
+	for _, s := range doc.Sections {
+		if o.HeaderFooter {
+			if err := add(s.Header); err != nil {
+				return err
+			}
+		}
+		if err := add(s.Body); err != nil {
+			return err
+		}
+		if o.HeaderFooter {
+			if err := add(s.Footer); err != nil {
+				return err
+			}
+		}
+	}
+	// notes may contain notes, so the list can grow while we walk it
+	for i := 0; i < len(r.notes); i++ {
+		body, err := r.blocks(r.notes[i].Blocks, "\n\n")
+		if err != nil {
+			return err
+		}
+		parts = append(parts, fmt.Sprintf("[^%d]: %s", i+1, strings.ReplaceAll(strings.ReplaceAll(body, "\n", "\n    "), "\n    \n", "\n\n")))
+	}
+	out := strings.Join(parts, "\n\n")
+	if out != "" {
+		out += "\n"
+	}
+	_, err := io.WriteString(w, out)
+	return err
+}
+
+func (r *renderer) blocks(bs []hwpkit.Block, sep string) (string, error) {
+	var parts []string
+	for _, b := range bs {
+		s, err := r.block(b)
+		if err != nil {
+			return "", err
+		}
+		if s != "" {
+			parts = append(parts, s)
+		}
+	}
+	return strings.Join(parts, sep), nil
+}
+
+func (r *renderer) block(b hwpkit.Block) (string, error) {
+	prev := r.listDepth
+	r.listDepth = -1
+	switch v := b.(type) {
+	case *hwpkit.Paragraph:
+		s := r.paragraph(v, prev)
+		if s == "" {
+			r.listDepth = prev // an empty paragraph does not break a list
+		}
+		return s, nil
+	case *hwpkit.Table:
+		return r.table(v)
+	case *hwpkit.Image:
+		return r.image(v)
+	case *hwpkit.Equation:
+		return codeSpan(v.Script), nil
+	case *hwpkit.Unknown:
+		return unknownComment(v), nil
+	}
+	return "", nil
+}
+
+var unsafeID = regexp.MustCompile(`[^A-Za-z0-9 $%_.]`)
+
+// unknownComment marks an uninterpreted control. The id comes from the
+// file, so only harmless characters may reach the HTML comment.
+func unknownComment(u *hwpkit.Unknown) string {
+	return "<!-- hwpkit: unsupported control '" + unsafeID.ReplaceAllString(u.CtrlID, "?") + "' -->"
+}
+
+// safeURL returns a link destination safe to emit, or "" to drop the link.
+// Links come from the document, so scripts (javascript:, data:) are refused.
+func safeURL(raw string) string {
+	u, err := url.Parse(strings.TrimSpace(raw))
+	if err != nil {
+		return ""
+	}
+	switch strings.ToLower(u.Scheme) {
+	case "", "http", "https", "mailto", "ftp":
+	default:
+		return ""
+	}
+	return linkEscaper.Replace(u.String())
+}
+
+// linkEscaper keeps a destination from ending the Markdown link early.
+// "|" would also end a GFM table cell.
+var linkEscaper = strings.NewReplacer(" ", "%20", "(", "%28", ")", "%29", "<", "%3C", ">", "%3E", "|", "%7C")
+
+func (r *renderer) paragraph(p *hwpkit.Paragraph, prevDepth int) string {
+	text := r.runs(p.Runs)
+	if strings.TrimSpace(text) == "" {
+		return ""
+	}
+	switch {
+	case p.Level >= 1 && p.Level <= 6:
+		return strings.Repeat("#", p.Level) + " " + strings.TrimSpace(strings.ReplaceAll(text, "\\\n", " "))
+	case p.Level >= 7:
+		return "**" + strings.TrimSpace(text) + "**"
+	case p.List != nil:
+		marker := "- "
+		if p.List.Ordered {
+			marker = "1. "
+		}
+		// A deeper item with no parent item would be read as a code block, so
+		// depth may grow by one at most. Three spaces nest under "- " and "1. ".
+		d := min(p.List.Depth, prevDepth+1)
+		r.listDepth = d
+		indent := strings.Repeat("   ", d)
+		return indent + marker + strings.ReplaceAll(strings.TrimLeft(text, " \t"), "\n", "\n"+indent+"   ")
+	}
+	return escapeLineStarts(text)
+}
+
+// runs renders inline text; paragraph line breaks become backslash hard breaks.
+func (r *renderer) runs(rs []hwpkit.Run) string {
+	var b strings.Builder
+	for _, run := range rs {
+		if run.Note != nil {
+			r.notes = append(r.notes, run.Note)
+			fmt.Fprintf(&b, "[^%d]", len(r.notes))
+			continue
+		}
+		b.WriteString(inline(run))
+	}
+	return strings.ReplaceAll(strings.Trim(b.String(), "\n"), "\n", "\\\n")
+}
+
+func inline(run hwpkit.Run) string {
+	// emphasis delimiters must touch non-space text, so keep outer spaces outside
+	core := strings.TrimSpace(run.Text)
+	if core == "" {
+		return run.Text
+	}
+	i := strings.Index(run.Text, core)
+	lead, trail := run.Text[:i], run.Text[i+len(core):]
+	s := escape(core)
+	if run.Sub {
+		s = "<sub>" + s + "</sub>"
+	}
+	if run.Sup {
+		s = "<sup>" + s + "</sup>"
+	}
+	if run.Underline {
+		s = "<u>" + s + "</u>"
+	}
+	if run.Strike {
+		s = "~~" + s + "~~"
+	}
+	if run.Italic {
+		s = "*" + s + "*"
+	}
+	if run.Bold {
+		s = "**" + s + "**"
+	}
+	if u := safeURL(run.Link); u != "" {
+		s = "[" + s + "](" + u + ")"
+	}
+	return lead + s + trail
+}
+
+var mdEscaper = strings.NewReplacer(`\`, `\\`, `*`, `\*`, `_`, `\_`, `[`, `\[`, `]`, `\]`,
+	`<`, `\<`, `>`, `\>`, `|`, `\|`, "`", "\\`", `~`, `\~`)
+
+func escape(s string) string { return mdEscaper.Replace(s) }
+
+var orderedStart = regexp.MustCompile(`^(\d+)([.)])`)
+
+// escapeLineStarts keeps body text from turning into headings, lists or
+// code blocks. Leading indentation is dropped: four spaces would mean code.
+func escapeLineStarts(s string) string {
+	lines := strings.Split(s, "\n")
+	for i, l := range lines {
+		t := strings.TrimLeft(l, " \t")
+		switch {
+		case t == "":
+		case strings.ContainsAny(t[:1], "#-+="):
+			t = `\` + t
+		case orderedStart.MatchString(t):
+			t = orderedStart.ReplaceAllString(t, `$1\$2`)
+		}
+		lines[i] = t
+	}
+	return strings.Join(lines, "\n")
+}
+
+// codeSpan wraps s in enough backticks; Hangul equation scripts use ` as a space.
+func codeSpan(s string) string {
+	s = strings.ReplaceAll(s, "\n", " ")
+	longest, cur := 0, 0
+	for _, c := range s {
+		if c == '`' {
+			cur++
+			longest = max(longest, cur)
+		} else {
+			cur = 0
+		}
+	}
+	fence := strings.Repeat("`", longest+1)
+	if longest > 0 {
+		return fence + " " + s + " " + fence
+	}
+	return fence + s + fence
+}
+
+var unsafeName = regexp.MustCompile(`[^A-Za-z0-9._-]`)
+
+func (r *renderer) image(img *hwpkit.Image) (string, error) {
+	link, err := r.imageLink(img)
+	if err != nil || link == "" {
+		return "[이미지: " + escape(img.Name) + "]", err
+	}
+	return "![" + escape(img.Alt) + "](" + link + ")", nil
+}
+
+// imageLink saves the image once and returns its link, or "" when images
+// are not being saved or the file has no data for it.
+func (r *renderer) imageLink(img *hwpkit.Image) (string, error) {
+	if r.o.AssetDir == "" || !img.HasData() {
+		return "", nil
+	}
+	if link, ok := r.saved[img.Name]; ok {
+		return link, nil
+	}
+	link, err := r.save(img)
+	if err != nil {
+		return "", err
+	}
+	r.saved[img.Name] = link
+	return link, nil
+}
+
+// save writes the image under AssetDir. The name comes from the file, so it
+// is sanitized and checked to stay inside AssetDir.
+func (r *renderer) save(img *hwpkit.Image) (string, error) {
+	name := unsafeName.ReplaceAllString(filepath.Base(filepath.FromSlash(img.Name)), "_")
+	if strings.Trim(name, ".") == "" {
+		name = "image"
+	}
+	ext := filepath.Ext(name)
+	stem := strings.TrimSuffix(name, ext)
+	for n := 2; r.used[name]; n++ {
+		name = fmt.Sprintf("%s-%d%s", stem, n, ext)
+	}
+	r.used[name] = true
+
+	dir, err := filepath.Abs(r.o.AssetDir)
+	if err != nil {
+		return "", err
+	}
+	dst := filepath.Join(dir, name)
+	if rel, err := filepath.Rel(dir, dst); err != nil || rel != name {
+		return "", fmt.Errorf("md: refusing image path %q outside asset dir", img.Name)
+	}
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return "", err
+	}
+	src, err := img.Open()
+	if err != nil {
+		return "", fmt.Errorf("md: image %s: %w", img.Name, err)
+	}
+	defer src.Close()
+	f, err := os.Create(dst)
+	if err != nil {
+		return "", err
+	}
+	if _, err := io.Copy(f, src); err != nil {
+		f.Close()
+		os.Remove(dst)
+		return "", fmt.Errorf("md: image %s: %w", img.Name, err)
+	}
+	if err := f.Close(); err != nil {
+		return "", err
+	}
+	prefix := r.o.AssetPrefix
+	if prefix == "" {
+		prefix = filepath.ToSlash(r.o.AssetDir)
+	}
+	return linkEscaper.Replace(path.Join(prefix, name)), nil
+}

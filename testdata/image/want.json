@@ -1,0 +1,81 @@
+{
+  "meta": {
+    "format": "HWPX",
+    "title": "그림"
+  },
+  "sections": [
+    {
+      "header": [
+        {
+          "type": "paragraph",
+          "runs": [
+            {
+              "text": "머리말"
+            }
+          ]
+        }
+      ],
+      "footer": [
+        {
+          "type": "paragraph",
+          "runs": [
+            {
+              "text": "꼬리말"
+            }
+          ]
+        }
+      ],
+      "body": [
+        {
+          "type": "paragraph",
+          "id": "s0/b0",
+          "runs": [
+            {
+              "text": "본문 첫 문단"
+            }
+          ]
+        },
+        {
+          "type": "image",
+          "id": "s0/b1",
+          "name": "image1.png",
+          "mediaType": "image/png"
+        },
+        {
+          "type": "table",
+          "id": "s0/b2",
+          "rows": [
+            [
+              {
+                "row": 0,
+                "col": 0,
+                "rowSpan": 1,
+                "colSpan": 1,
+                "blocks": [
+                  {
+                    "type": "paragraph",
+                    "runs": [
+                      {
+                        "text": "셀 안 그림"
+                      }
+                    ]
+                  },
+                  {
+                    "type": "image",
+                    "name": "image1.png",
+                    "mediaType": "image/png"
+                  }
+                ]
+              }
+            ]
+          ]
+        },
+        {
+          "type": "image",
+          "id": "s0/b3",
+          "name": "missing"
+        }
+      ]
+    }
+  ]
+}

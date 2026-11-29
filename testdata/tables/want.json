@@ -1,0 +1,224 @@
+{
+  "meta": {
+    "format": "HWPX"
+  },
+  "sections": [
+    {
+      "body": [
+        {
+          "type": "paragraph",
+          "id": "s0/b0",
+          "runs": [
+            {
+              "text": "병합 없는 표"
+            }
+          ]
+        },
+        {
+          "type": "table",
+          "id": "s0/b1",
+          "rows": [
+            [
+              {
+                "row": 0,
+                "col": 0,
+                "rowSpan": 1,
+                "colSpan": 1,
+                "blocks": [
+                  {
+                    "type": "paragraph",
+                    "runs": [
+                      {
+                        "text": "항목",
+                        "bold": true
+                      }
+                    ]
+                  }
+                ]
+              },
+              {
+                "row": 0,
+                "col": 1,
+                "rowSpan": 1,
+                "colSpan": 1,
+                "blocks": [
+                  {
+                    "type": "paragraph",
+                    "runs": [
+                      {
+                        "text": "값",
+                        "bold": true
+                      }
+                    ]
+                  }
+                ]
+              }
+            ],
+            [
+              {
+                "row": 1,
+                "col": 0,
+                "rowSpan": 1,
+                "colSpan": 1,
+                "blocks": [
+                  {
+                    "type": "paragraph",
+                    "runs": [
+                      {
+                        "text": "a|b"
+                      }
+                    ]
+                  }
+                ]
+              },
+              {
+                "row": 1,
+                "col": 1,
+                "rowSpan": 1,
+                "colSpan": 1,
+                "blocks": [
+                  {
+                    "type": "paragraph",
+                    "runs": [
+                      {
+                        "text": "첫째"
+                      }
+                    ]
+                  },
+                  {
+                    "type": "paragraph",
+                    "runs": [
+                      {
+                        "text": "둘째"
+                      }
+                    ]
+                  }
+                ]
+              }
+            ]
+          ],
+          "caption": [
+            {
+              "text": "표 1. 캡션"
+            }
+          ]
+        },
+        {
+          "type": "paragraph",
+          "id": "s0/b2",
+          "runs": [
+            {
+              "text": "병합과 중첩이 있는 표"
+            }
+          ]
+        },
+        {
+          "type": "table",
+          "id": "s0/b3",
+          "rows": [
+            [
+              {
+                "row": 0,
+                "col": 0,
+                "rowSpan": 2,
+                "colSpan": 1,
+                "blocks": [
+                  {
+                    "type": "paragraph",
+                    "runs": [
+                      {
+                        "text": "세로 병합"
+                      }
+                    ]
+                  }
+                ]
+              },
+              {
+                "row": 0,
+                "col": 1,
+                "rowSpan": 1,
+                "colSpan": 2,
+                "blocks": [
+                  {
+                    "type": "paragraph",
+                    "runs": [
+                      {
+                        "text": "가로 병합 \u0026 굵게",
+                        "bold": true
+                      }
+                    ]
+                  }
+                ]
+              }
+            ],
+            [
+              {
+                "row": 1,
+                "col": 1,
+                "rowSpan": 1,
+                "colSpan": 1,
+                "blocks": [
+                  {
+                    "type": "paragraph",
+                    "runs": [
+                      {
+                        "text": "B"
+                      }
+                    ]
+                  }
+                ]
+              },
+              {
+                "row": 1,
+                "col": 2,
+                "rowSpan": 1,
+                "colSpan": 1,
+                "blocks": [
+                  {
+                    "type": "table",
+                    "rows": [
+                      [
+                        {
+                          "row": 0,
+                          "col": 0,
+                          "rowSpan": 1,
+                          "colSpan": 1,
+                          "blocks": [
+                            {
+                              "type": "paragraph",
+                              "runs": [
+                                {
+                                  "text": "안1"
+                                }
+                              ]
+                            }
+                          ]
+                        },
+                        {
+                          "row": 0,
+                          "col": 1,
+                          "rowSpan": 1,
+                          "colSpan": 1,
+                          "blocks": [
+                            {
+                              "type": "paragraph",
+                              "runs": [
+                                {
+                                  "text": "안2"
+                                }
+                              ]
+                            }
+                          ]
+                        }
+                      ]
+                    ]
+                  }
+                ]
+              }
+            ]
+          ]
+        }
+      ]
+    }
+  ]
+}

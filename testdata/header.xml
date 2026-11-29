@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="UTF-8" standalone="yes" ?>
+<hh:head xmlns:hh="http://www.hancom.co.kr/hwpml/2011/head" xmlns:hp="http://www.hancom.co.kr/hwpml/2011/paragraph" version="1.5" secCnt="1">
+ <hh:refList>
+  <hh:charProperties itemCnt="6">
+   <hh:charPr id="0" height="1000"><hh:underline type="NONE" shape="SOLID"/><hh:strikeout shape="NONE"/></hh:charPr>
+   <hh:charPr id="1" height="1000"><hh:bold/><hh:underline type="NONE" shape="SOLID"/><hh:strikeout shape="NONE"/></hh:charPr>
+   <hh:charPr id="2" height="1000"><hh:italic/><hh:underline type="BOTTOM" shape="SOLID"/><hh:strikeout shape="NONE"/></hh:charPr>
+   <hh:charPr id="3" height="1000"><hh:underline type="NONE" shape="SOLID"/><hh:strikeout shape="SOLID"/></hh:charPr>
+   <hh:charPr id="4" height="1000"><hh:underline type="NONE" shape="SOLID"/><hh:strikeout shape="NONE"/><hh:supscript/></hh:charPr>
+   <hh:charPr id="5" height="1000"><hh:bold/><hh:underline type="NONE" shape="SOLID"/><hh:strikeout shape="3D"/></hh:charPr>
+  </hh:charProperties>
+  <hh:paraProperties itemCnt="6">
+   <hh:paraPr id="0"><hh:heading type="NONE" idRef="0" level="0"/><hp:switch><hp:case><hh:margin/></hp:case><hp:default><hh:margin/></hp:default></hp:switch></hh:paraPr>
+   <hh:paraPr id="1"><hh:heading type="OUTLINE" idRef="0" level="0"/></hh:paraPr>
+   <hh:paraPr id="2"><hh:heading type="OUTLINE" idRef="0" level="1"/></hh:paraPr>
+   <hh:paraPr id="3"><hh:heading type="BULLET" idRef="1" level="0"/></hh:paraPr>
+   <hh:paraPr id="4"><hh:heading type="NUMBER" idRef="1" level="1"/></hh:paraPr>
+   <hh:paraPr id="5"><hh:heading type="OUTLINE" idRef="0" level="6"/></hh:paraPr>
+  </hh:paraProperties>
+ </hh:refList>
+ <hh:styles itemCnt="3">
+  <hh:style id="0" type="PARA" name="바탕글" engName="Normal" paraPrIDRef="0" charPrIDRef="0"/>
+  <hh:style id="1" type="PARA" name="개요 3" engName="Outline 3" paraPrIDRef="0" charPrIDRef="0"/>
+  <hh:style id="2" type="PARA" name="내 제목" engName="Heading 2" paraPrIDRef="0" charPrIDRef="0"/>
+ </hh:styles>
+</hh:head>

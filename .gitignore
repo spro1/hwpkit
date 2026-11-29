@@ -1,0 +1,3 @@
+testdata/real/*
+!testdata/real/.gitkeep
+/hwpkit

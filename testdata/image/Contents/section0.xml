@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="UTF-8" standalone="yes" ?>
+<hs:sec xmlns:hs="http://www.hancom.co.kr/hwpml/2011/section" xmlns:hp="http://www.hancom.co.kr/hwpml/2011/paragraph" xmlns:hc="http://www.hancom.co.kr/hwpml/2011/core">
+<hp:p paraPrIDRef="0" styleIDRef="0"><hp:run charPrIDRef="0"><hp:ctrl><hp:header applyPageType="BOTH"><hp:subList><hp:p><hp:run charPrIDRef="0"><hp:t>머리말</hp:t></hp:run></hp:p></hp:subList></hp:header></hp:ctrl><hp:ctrl><hp:footer applyPageType="BOTH"><hp:subList><hp:p><hp:run charPrIDRef="0"><hp:t>꼬리말</hp:t></hp:run></hp:p></hp:subList></hp:footer></hp:ctrl><hp:t>본문 첫 문단</hp:t></hp:run></hp:p>
+<hp:p paraPrIDRef="0" styleIDRef="0"><hp:run charPrIDRef="0"><hp:pic id="1"><hp:offset x="0" y="0"/><hc:img binaryItemIDRef="image1" bright="0"/><hp:imgRect/><hp:shapeComment>그림입니다.</hp:shapeComment></hp:pic><hp:t/></hp:run></hp:p>
+<hp:p paraPrIDRef="0" styleIDRef="0"><hp:run charPrIDRef="0"><hp:tbl rowCnt="1" colCnt="1"><hp:tr><hp:tc><hp:subList><hp:p><hp:run charPrIDRef="0"><hp:t>셀 안 그림</hp:t><hp:pic id="2"><hc:img binaryItemIDRef="image1"/></hp:pic></hp:run></hp:p></hp:subList><hp:cellAddr colAddr="0" rowAddr="0"/><hp:cellSpan colSpan="1" rowSpan="1"/></hp:tc></hp:tr></hp:tbl></hp:run></hp:p>
+<hp:p paraPrIDRef="0" styleIDRef="0"><hp:run charPrIDRef="0"><hp:pic id="3"><hc:img binaryItemIDRef="missing"/></hp:pic></hp:run></hp:p>
+</hs:sec>

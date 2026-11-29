@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="UTF-8" standalone="yes" ?>
+<hs:sec xmlns:hs="http://www.hancom.co.kr/hwpml/2011/section" xmlns:hp="http://www.hancom.co.kr/hwpml/2011/paragraph">
+<hp:p paraPrIDRef="0" styleIDRef="0"><hp:run charPrIDRef="0"><hp:t>병합 없는 표</hp:t></hp:run></hp:p>
+<hp:p paraPrIDRef="0" styleIDRef="0"><hp:run charPrIDRef="0"><hp:tbl rowCnt="2" colCnt="2"><hp:sz/><hp:pos/>
+ <hp:tr>
+  <hp:tc><hp:subList><hp:p><hp:run charPrIDRef="1"><hp:t>항목</hp:t></hp:run></hp:p></hp:subList><hp:cellAddr colAddr="0" rowAddr="0"/><hp:cellSpan colSpan="1" rowSpan="1"/><hp:cellSz/></hp:tc>
+  <hp:tc><hp:subList><hp:p><hp:run charPrIDRef="1"><hp:t>값</hp:t></hp:run></hp:p></hp:subList><hp:cellAddr colAddr="1" rowAddr="0"/><hp:cellSpan colSpan="1" rowSpan="1"/></hp:tc>
+ </hp:tr>
+ <hp:tr>
+  <hp:tc><hp:subList><hp:p><hp:run charPrIDRef="0"><hp:t>a|b</hp:t></hp:run></hp:p></hp:subList><hp:cellAddr colAddr="0" rowAddr="1"/><hp:cellSpan colSpan="1" rowSpan="1"/></hp:tc>
+  <hp:tc><hp:subList><hp:p><hp:run charPrIDRef="0"><hp:t>첫째</hp:t></hp:run></hp:p><hp:p><hp:run charPrIDRef="0"><hp:t>둘째</hp:t></hp:run></hp:p></hp:subList><hp:cellAddr colAddr="1" rowAddr="1"/><hp:cellSpan colSpan="1" rowSpan="1"/></hp:tc>
+ </hp:tr>
+ <hp:caption side="BOTTOM"><hp:subList><hp:p><hp:run charPrIDRef="0"><hp:t>표 1. 캡션</hp:t></hp:run></hp:p></hp:subList></hp:caption>
+</hp:tbl></hp:run><hp:run charPrIDRef="0"><hp:t/></hp:run></hp:p>
+<hp:p paraPrIDRef="0" styleIDRef="0"><hp:run charPrIDRef="0"><hp:t>병합과 중첩이 있는 표</hp:t><hp:tbl rowCnt="2" colCnt="3">
+ <hp:tr>
+  <hp:tc><hp:subList><hp:p><hp:run charPrIDRef="0"><hp:t>세로 병합</hp:t></hp:run></hp:p></hp:subList><hp:cellAddr colAddr="0" rowAddr="0"/><hp:cellSpan colSpan="1" rowSpan="2"/></hp:tc>
+  <hp:tc><hp:subList><hp:p><hp:run charPrIDRef="1"><hp:t>가로 병합 &amp; 굵게</hp:t></hp:run></hp:p></hp:subList><hp:cellAddr colAddr="1" rowAddr="0"/><hp:cellSpan colSpan="2" rowSpan="1"/></hp:tc>
+ </hp:tr>
+ <hp:tr>
+  <hp:tc><hp:subList><hp:p><hp:run charPrIDRef="0"><hp:t>B</hp:t></hp:run></hp:p></hp:subList><hp:cellAddr colAddr="1" rowAddr="1"/><hp:cellSpan colSpan="1" rowSpan="1"/></hp:tc>
+  <hp:tc><hp:subList><hp:p><hp:run charPrIDRef="0"><hp:tbl rowCnt="1" colCnt="2"><hp:tr>
+    <hp:tc><hp:subList><hp:p><hp:run charPrIDRef="0"><hp:t>안1</hp:t></hp:run></hp:p></hp:subList><hp:cellAddr colAddr="0" rowAddr="0"/><hp:cellSpan colSpan="1" rowSpan="1"/></hp:tc>
+    <hp:tc><hp:subList><hp:p><hp:run charPrIDRef="0"><hp:t>안2</hp:t></hp:run></hp:p></hp:subList><hp:cellAddr colAddr="1" rowAddr="0"/><hp:cellSpan colSpan="1" rowSpan="1"/></hp:tc>
+   </hp:tr></hp:tbl><hp:t/></hp:run></hp:p></hp:subList><hp:cellAddr colAddr="2" rowAddr="1"/><hp:cellSpan colSpan="1" rowSpan="1"/></hp:tc>
+ </hp:tr>
+</hp:tbl></hp:run></hp:p>
+</hs:sec>
