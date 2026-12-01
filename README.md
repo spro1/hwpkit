@@ -5,6 +5,7 @@
 **Read Korean HWP and HWPX documents in pure Go and get structured Markdown, JSON or plain text.**
 
 [![CI](https://github.com/spro1/hwpkit/actions/workflows/ci.yml/badge.svg)](https://github.com/spro1/hwpkit/actions/workflows/ci.yml)
+[![Go Reference](https://pkg.go.dev/badge/github.com/spro1/hwpkit.svg)](https://pkg.go.dev/github.com/spro1/hwpkit)
 [![Go](https://img.shields.io/badge/Go-1.23%2B-00ADD8?logo=go&logoColor=white)](go.mod)
 [![Dependencies](https://img.shields.io/badge/dependencies-0-brightgreen)](go.mod)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
@@ -71,9 +72,6 @@ Library:
 ```console
 $ go get github.com/spro1/hwpkit
 ```
-
-> [!NOTE]
-> The repository is private for now. Set `GOPRIVATE=github.com/spro1/*` and make sure `git` can authenticate to GitHub.
 
 Requires Go 1.23 or newer.
 

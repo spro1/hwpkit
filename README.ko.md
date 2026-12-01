@@ -5,6 +5,7 @@
 **HWP·HWPX 문서를 순수 Go로 읽어 구조가 살아 있는 Markdown, JSON, 평문으로 바꿉니다.**
 
 [![CI](https://github.com/spro1/hwpkit/actions/workflows/ci.yml/badge.svg)](https://github.com/spro1/hwpkit/actions/workflows/ci.yml)
+[![Go Reference](https://pkg.go.dev/badge/github.com/spro1/hwpkit.svg)](https://pkg.go.dev/github.com/spro1/hwpkit)
 [![Go](https://img.shields.io/badge/Go-1.23%2B-00ADD8?logo=go&logoColor=white)](go.mod)
 [![Dependencies](https://img.shields.io/badge/dependencies-0-brightgreen)](go.mod)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
@@ -71,9 +72,6 @@ $ go install github.com/spro1/hwpkit/cmd/hwpkit@latest
 ```console
 $ go get github.com/spro1/hwpkit
 ```
-
-> [!NOTE]
-> 지금은 private 저장소입니다. `GOPRIVATE=github.com/spro1/*`를 설정하고 `git`이 GitHub에 인증할 수 있어야 합니다.
 
 Go 1.23 이상이 필요합니다.
 
