@@ -67,6 +67,8 @@ CLI:
 $ go install github.com/spro1/hwpkit/cmd/hwpkit@latest
 ```
 
+Or download a prebuilt binary for macOS, Linux or Windows from [Releases](https://github.com/spro1/hwpkit/releases/latest).
+
 Library:
 
 ```console

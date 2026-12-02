@@ -67,6 +67,8 @@ CLI:
 $ go install github.com/spro1/hwpkit/cmd/hwpkit@latest
 ```
 
+또는 [Releases](https://github.com/spro1/hwpkit/releases/latest)에서 macOS, Linux, Windows용 바이너리를 받는다.
+
 라이브러리:
 
 ```console
