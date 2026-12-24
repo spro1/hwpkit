@@ -236,7 +236,9 @@ func (d *Document) Blocks() []Block {
 // HasData reports whether the image bytes are present in the file.
 func (i *Image) HasData() bool { return i.open != nil }
 
-// Open returns the original image bytes.
+// Open returns the original image bytes. All Open calls of one document
+// draw on a single allowance of Limits.MaxDecompressed bytes, which is not
+// given back: once it is spent, reads fail with ErrLimit.
 func (i *Image) Open() (io.ReadCloser, error) {
 	if i.open == nil {
 		return nil, errors.New("hwpkit: image data not available")

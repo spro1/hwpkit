@@ -61,6 +61,60 @@ func TestUsageErrorKeepsOutput(t *testing.T) {
 	}
 }
 
+func TestFailedRenderKeepsOutput(t *testing.T) {
+	dir := t.TempDir()
+	file := writeDoc(t, dir, true)
+	out := filepath.Join(dir, "keep.md")
+	os.WriteFile(out, []byte("precious"), 0o644)
+	notDir := filepath.Join(dir, "file")
+	os.WriteFile(notDir, nil, 0o644)
+	var stdout, stderr bytes.Buffer
+	if code := run([]string{"md", file, "-o", out, "--assets", notDir}, &stdout, &stderr); code != 1 {
+		t.Errorf("exit %d, want 1", code)
+	}
+	if b, _ := os.ReadFile(out); string(b) != "precious" {
+		t.Errorf("output replaced by a failed render: %q", b)
+	}
+	if m, _ := filepath.Glob(filepath.Join(dir, ".hwpkit-*")); len(m) > 0 {
+		t.Errorf("temp file left behind: %v", m)
+	}
+}
+
+func TestOutputKeepsModeAndDevices(t *testing.T) {
+	dir := t.TempDir()
+	file := writeDoc(t, dir, false)
+	out := filepath.Join(dir, "priv.md")
+	os.WriteFile(out, []byte("old"), 0o600)
+	var stdout, stderr bytes.Buffer
+	for _, o := range []string{out, os.DevNull} {
+		if code := run([]string{"text", file, "-o", o}, &stdout, &stderr); code != 0 {
+			t.Errorf("-o %s: exit %d: %s", o, code, stderr.String())
+		}
+	}
+	if fi, _ := os.Stat(out); fi.Mode().Perm() != 0o600 || fi.Size() == 3 {
+		t.Errorf("mode %v size %d, want 0600 and new content", fi.Mode().Perm(), fi.Size())
+	}
+	// a read-only directory: no temporary file can be made, the file itself is still writable
+	ro := filepath.Join(dir, "ro")
+	os.Mkdir(ro, 0o755)
+	os.WriteFile(filepath.Join(ro, "a.md"), []byte("old"), 0o644)
+	os.Chmod(ro, 0o555)
+	defer os.Chmod(ro, 0o755)
+	if code := run([]string{"text", file, "-o", filepath.Join(ro, "a.md")}, &stdout, &stderr); code != 0 && os.Getuid() != 0 {
+		t.Errorf("read-only directory: exit %d: %s", code, stderr.String())
+	}
+	// a failed render of a new file leaves nothing behind
+	notDir := filepath.Join(dir, "plain")
+	os.WriteFile(notDir, nil, 0o644)
+	img, fresh := writeDoc(t, t.TempDir(), true), filepath.Join(dir, "fresh.md")
+	if code := run([]string{"md", img, "-o", fresh, "--assets", notDir}, &stdout, &stderr); code != 1 {
+		t.Errorf("exit %d, want 1", code)
+	}
+	if _, err := os.Stat(fresh); err == nil {
+		t.Error("half-written new file left behind")
+	}
+}
+
 func TestAssetLinksRelativeToOutput(t *testing.T) {
 	dir := t.TempDir()
 	file := writeDoc(t, dir, true)

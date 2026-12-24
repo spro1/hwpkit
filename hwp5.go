@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"strings"
 	"unicode/utf16"
+	"unsafe"
 )
 
 // HWP 5.0 record tags (HWPTAG_BEGIN = 16).
@@ -148,14 +149,20 @@ func (p *hwp5) records(name string) ([]record, error) {
 	if err != nil {
 		return nil, err
 	}
-	return parseRecords(b)
+	return parseRecords(b, p.budget)
 }
 
 // parseRecords splits a stream into records: a 32-bit header of tag (10
 // bits), level (10 bits) and size (12 bits; 0xFFF means a 32-bit size follows).
-func parseRecords(b []byte) ([]record, error) {
+// Each record is charged to bud: an empty record is 4 bytes in the stream
+// but 40 here, so a stream of them would otherwise cost ten times its
+// inflated size.
+func parseRecords(b []byte, bud *budget) ([]record, error) {
 	var out []record
 	for len(b) > 0 {
+		if err := bud.take(int64(unsafe.Sizeof(record{}))); err != nil {
+			return nil, fmt.Errorf("%w: too many records", err)
+		}
 		if len(b) < 4 {
 			return nil, fmt.Errorf("%w: truncated record header", ErrMalformed)
 		}
@@ -274,7 +281,9 @@ func (p *hwp5) image(id int) *Image {
 	img := &Image{Name: b.stream[len("BinData/"):], MediaType: mediaTypes[b.ext]}
 	if _, ok := p.c.entries[b.stream]; ok {
 		img.open = func() (io.ReadCloser, error) {
-			raw, err := p.c.read(b.stream, p.images)
+			// The stored bytes are bounded by the file size; only what the caller
+			// reads is charged to the shared image allowance, as in HWPX.
+			raw, err := p.c.read(b.stream, newBudget(p.lim.MaxDecompressed))
 			if err != nil {
 				return nil, err
 			}
