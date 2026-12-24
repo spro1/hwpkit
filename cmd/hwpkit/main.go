@@ -92,8 +92,30 @@ func run(args []string, stdout, stderr io.Writer) int {
 
 	w := stdout
 	var f *os.File
+	var mode os.FileMode
+	failed := false
 	if *out != "" {
-		if f, err = os.Create(*out); err != nil {
+		// Written next to the output and renamed on success: a failed render must not
+		// leave an existing file empty or half written.
+		// Anything else is written directly, as before: a device or symlink (/dev/null), a new
+		// file (so the umask applies), or a directory we cannot create a temporary file in.
+		fi, lerr := os.Lstat(*out)
+		if lerr == nil && fi.Mode().IsRegular() {
+			if f, err = os.CreateTemp(filepath.Dir(*out), ".hwpkit-*"); err == nil {
+				mode = fi.Mode().Perm()   // keep the existing file's permissions
+				defer os.Remove(f.Name()) // no-op after the rename
+			}
+		}
+		if f == nil {
+			if f, err = os.Create(*out); err == nil && lerr != nil {
+				defer func() {
+					if failed {
+						os.Remove(*out) // a new file must not stay half written
+					}
+				}()
+			}
+		}
+		if err != nil {
 			fail(stderr, err)
 			return 1
 		}
@@ -118,8 +140,14 @@ func run(args []string, stdout, stderr io.Writer) int {
 		if cerr := f.Close(); err == nil {
 			err = cerr
 		}
+		if err == nil && f.Name() != *out {
+			if err = os.Chmod(f.Name(), mode); err == nil { // CreateTemp makes it 0600
+				err = os.Rename(f.Name(), *out)
+			}
+		}
 	}
 	if err != nil {
+		failed = true
 		fail(stderr, err)
 		return 1
 	}

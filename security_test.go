@@ -163,3 +163,35 @@ func TestAssetsNeverOverwritten(t *testing.T) {
 		t.Errorf("image not saved under a new name:\n%s", out.String())
 	}
 }
+
+func TestEmptyRecordsCharged(t *testing.T) {
+	// 100000 empty records are 400 KB of stream but 4 MB of record headers in memory
+	h5 := hwpkit.H5{Props: 1, Sections: [][]byte{make([]byte, 400000)}}
+	if _, err := open(t, h5.Bytes(), hwpkit.WithLimits(hwpkit.Limits{MaxDecompressed: 1 << 20})); !errors.Is(err, hwpkit.ErrLimit) {
+		t.Errorf("err = %v, want ErrLimit", err)
+	}
+}
+
+func TestHWP5ImageChargedOnce(t *testing.T) {
+	img := bytes.Repeat([]byte("A"), 12000)
+	sec := hwpkit.Para(0, 0, 0, hwpkit.Ctl(11, "gso "), nil, hwpkit.Picture(1, 1))
+	h5 := hwpkit.H5{DocInfo: hwpkit.BinDataRec(1, "png"), Sections: [][]byte{sec}, Bins: map[string][]byte{"BIN0001.png": img}}
+	doc, err := open(t, h5.Bytes(), hwpkit.WithLimits(hwpkit.Limits{MaxDecompressed: 20000}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	rc, err := doc.Blocks()[0].(*hwpkit.Image).Open()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, err := io.ReadAll(rc); err != nil || len(got) != len(img) {
+		t.Errorf("read %d bytes, %v; stored and delivered bytes must not both be charged", len(got), err)
+	}
+}
+
+func TestPreviewLimits(t *testing.T) {
+	prv := hwpkit.BuildCFB(map[string][]byte{"PrvText": make([]byte, 100)})
+	if _, err := hwpkit.Preview(bytes.NewReader(prv), int64(len(prv)), hwpkit.WithLimits(hwpkit.Limits{MaxFileSize: 10})); !errors.Is(err, hwpkit.ErrLimit) {
+		t.Errorf("err = %v, want ErrLimit", err)
+	}
+}

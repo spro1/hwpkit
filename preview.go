@@ -14,7 +14,12 @@ const maxPreview = 1 << 20
 
 // Preview returns the preview text Hangul stores in the file (PrvText).
 // It is fast but covers only the start of the document and has no structure.
-func Preview(r io.ReaderAt, size int64) (text string, err error) {
+// Of the limits only MaxFileSize and MaxDecompressed apply.
+func Preview(r io.ReaderAt, size int64, opts ...Option) (text string, err error) {
+	lim := limits(opts)
+	if size > lim.MaxFileSize {
+		return "", fmt.Errorf("%w: file is %d bytes", ErrLimit, size)
+	}
 	if recoverPanics {
 		defer func() {
 			if p := recover(); p != nil {
@@ -38,11 +43,12 @@ func Preview(r io.ReaderAt, size int64) (text string, err error) {
 		b, err := io.ReadAll(io.LimitReader(f, maxPreview))
 		return strings.ReplaceAll(string(b), "\r\n", "\n"), err
 	case bytes.HasPrefix(head[:n], []byte{0xD0, 0xCF, 0x11, 0xE0}):
-		c, err := openCFB(r, size, newBudget(maxPreview))
+		// The directory and the mini stream belong to the whole file, not to the preview.
+		c, err := openCFB(r, size, newBudget(lim.MaxDecompressed))
 		if err != nil {
 			return "", err
 		}
-		b, err := c.stream("PrvText")
+		b, err := c.read("PrvText", newBudget(maxPreview))
 		if err != nil {
 			return "", err
 		}
