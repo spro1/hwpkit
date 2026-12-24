@@ -147,7 +147,7 @@ func (r *renderer) gfmCell(c *hwpkit.Cell) string {
 		p, ok := b.(*hwpkit.Paragraph)
 		if !ok {
 			// TablesGFM with nested blocks: flatten to plain text
-			return strings.NewReplacer("\n", "<br>", "\t", " ").Replace(escape(c.Text()))
+			return cellBreaks.Replace(escape(c.Text()))
 		}
 		if s := r.runs(p.Runs); s != "" {
 			parts = append(parts, strings.ReplaceAll(s, "\\\n", "<br>"))

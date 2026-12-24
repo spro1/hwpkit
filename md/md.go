@@ -142,6 +142,9 @@ func unknownComment(u *hwpkit.Unknown) string {
 // come from the document, so scripts (javascript:, data:) are refused.
 // The result still needs mdDest or html.EscapeString for its context.
 func safeURL(raw string) string {
+	if raw == "" { // most runs have no link
+		return ""
+	}
 	u, err := url.Parse(strings.TrimSpace(raw))
 	if err != nil {
 		return ""
@@ -209,7 +212,7 @@ func (r *renderer) runs(rs []hwpkit.Run) string {
 		b.WriteString(piece)
 	}
 	// \r is a line ending to CommonMark too; models from other sources may carry it
-	s := strings.NewReplacer("\r\n", "\n", "\r", "\n").Replace(b.String())
+	s := lineEnds.Replace(b.String())
 	return strings.ReplaceAll(strings.Trim(s, "\n"), "\n", "\\\n")
 }
 
@@ -293,6 +296,13 @@ func inline(run hwpkit.Run, asHTML bool) string {
 	return lead + s + trail
 }
 
+// Built once: making a Replacer costs far more than using it.
+var (
+	lineEnds   = strings.NewReplacer("\r\n", "\n", "\r", "\n")
+	oneLine    = strings.NewReplacer("\r\n", " ", "\r", " ", "\n", " ")
+	cellBreaks = strings.NewReplacer("\n", "<br>", "\t", " ")
+)
+
 var mdEscaper = strings.NewReplacer(`\`, `\\`, `*`, `\*`, `_`, `\_`, `[`, `\[`, `]`, `\]`,
 	`<`, `\<`, `>`, `\>`, `|`, `\|`, "`", "\\`", `~`, `\~`, `&`, `\&`)
 
@@ -321,7 +331,7 @@ func escapeLineStarts(s string) string {
 // codeSpan wraps s in enough backticks; Hangul equation scripts use ` as a space.
 func codeSpan(s string) string {
 	// any line ending would let the span end and raw HTML begin
-	s = strings.NewReplacer("\r\n", " ", "\r", " ", "\n", " ").Replace(s)
+	s = oneLine.Replace(s)
 	longest, cur := 0, 0
 	for _, c := range s {
 		if c == '`' {

@@ -158,7 +158,8 @@ func (p *hwp5) records(name string) ([]record, error) {
 // but 40 here, so a stream of them would otherwise cost ten times its
 // inflated size.
 func parseRecords(b []byte, bud *budget) ([]record, error) {
-	var out []record
+	// A guess at the count from typical record sizes; no more than the bytes already charged for b.
+	out := make([]record, 0, len(b)/48)
 	for len(b) > 0 {
 		if err := bud.take(int64(unsafe.Sizeof(record{}))); err != nil {
 			return nil, fmt.Errorf("%w: too many records", err)
